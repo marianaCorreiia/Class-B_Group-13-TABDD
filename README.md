@@ -2,6 +2,15 @@
 
 Propostas de modelação para a Parte I do projeto (PostgreSQL, MongoDB, Qdrant). Assume-se Qdrant como base vetorial e `paraphrase-multilingual-MiniLM-L12-v2` (384 dimensões) para os embeddings. Tudo deve ser alinhado entre os três membros do grupo.
 
+**Estado:** a arquitetura e os fluxos seguintes são propostas, salvo indicação em contrário. Os scripts PostgreSQL da branch `analysis/mariana` foram copiados para esta branch, sem fazer merge:
+
+| Branch | Conteúdo |
+|---|---|
+| `tabdd/gabriela` | PoC de leitura com MongoDB: schema e índices, seed, `MongoMediator`, API FastAPI e interface web (secção 9) |
+| `analysis/mariana` | PostgreSQL em `postgresql/`: tabelas, dados iniciais, dados e testes de integridade, índices e queries (secção 2) |
+
+O backend implementa as integrações PostgreSQL–MongoDB para favoritos e reviews. Não há código de Qdrant; a pesquisa semântica, as recomendações e a avaliação experimental com dados representativos continuam por fazer.
+
 ## 1. Visão geral e fronteiras
 
 ```mermaid
@@ -53,7 +62,7 @@ Regras:
 
 - Routers e serviços não importam os drivers (`psycopg`, `pymongo`, `qdrant_client`). Só chamam métodos dos mediadores.
 - Os mediadores escondem a linguagem de cada base (SQL, MQL, filtros do Qdrant) e os detalhes dos identificadores, como o `uuid5(poi_id)`.
-- A lógica que cruza bases (pesquisa semântica, explorar perto de mim, recomendações, escrever reviews) fica nos serviços. Cada mediador conhece uma única base.
+- A lógica que cruza bases (pesquisa semântica, recomendações, escrever reviews, guardar favoritos) fica nos serviços. Cada mediador conhece uma única base.
 - As referências lógicas entre bases (sem FK) são validadas pelos serviços, através dos mediadores, antes de escrever.
 - O modelo de embeddings é um componente à parte, usado pelos serviços de pesquisa e pela carga. O `QdrantMediator` recebe vetores já calculados.
 
@@ -65,17 +74,24 @@ Regras:
 
 ```mermaid
 erDiagram
+    TIPO_UTILIZADOR ||--o{ UTILIZADOR : classifica
     UTILIZADOR ||--o{ FAVORITO : guarda
     UTILIZADOR ||--o{ HISTORICO_ATIVIDADE : gera
     UTILIZADOR ||--o{ UTILIZADOR_PREFERENCIA : define
     PREFERENCIA ||--o{ UTILIZADOR_PREFERENCIA : "escolhida em"
 
+    TIPO_UTILIZADOR {
+        smallint tipo_utilizador_id PK "IDENTITY"
+        varchar nome UK "Turista, Administrador, Gestor de conteúdos"
+        text descricao
+    }
     UTILIZADOR {
         int utilizador_id PK "IDENTITY"
+        smallint tipo_utilizador_id FK "NOT NULL"
         varchar nome "NOT NULL"
         varchar email UK "NOT NULL"
         varchar password_hash "NOT NULL"
-        char pais_origem "ISO 2 letras"
+        char pais_origem "ISO 2 letras maiúsculas"
         timestamptz criado_em "DEFAULT now()"
     }
     PREFERENCIA {
@@ -105,16 +121,25 @@ erDiagram
 
 As reviews não estão no PostgreSQL: vivem no MongoDB (secção 3), que guarda `utilizador_id` como ID lógico. O PostgreSQL fica com os dados em que a integridade entre tabelas importa (perfil, preferências, favoritos e histórico).
 
-### 2.2 DDL proposto
+### 2.2 DDL
+
+Alinhado com `postgresql/create_tables.sql` da branch `analysis/mariana` (aqui abreviado).
 
 ```sql
+CREATE TABLE tipo_utilizador (
+    tipo_utilizador_id SMALLINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nome               VARCHAR(50) NOT NULL UNIQUE,
+    descricao          TEXT
+);
+
 CREATE TABLE utilizador (
-    utilizador_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    nome          VARCHAR(100) NOT NULL,
-    email         VARCHAR(255) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    pais_origem   CHAR(2),
-    criado_em     TIMESTAMPTZ NOT NULL DEFAULT now()
+    utilizador_id      INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tipo_utilizador_id SMALLINT NOT NULL REFERENCES tipo_utilizador,
+    nome               VARCHAR(100) NOT NULL,
+    email              VARCHAR(255) NOT NULL UNIQUE,
+    password_hash      VARCHAR(255) NOT NULL,
+    pais_origem        CHAR(2) CHECK (pais_origem IS NULL OR pais_origem ~ '^[A-Z]{2}$'),
+    criado_em          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE preferencia (
@@ -146,18 +171,22 @@ CREATE TABLE historico_atividade (
     termo_pesquisa  TEXT,
     criado_em       TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (
-        (tipo = 'PESQUISA' AND termo_pesquisa IS NOT NULL)
-        OR (tipo <> 'PESQUISA' AND alvo_tipo IS NOT NULL AND alvo_id IS NOT NULL)
+        (tipo = 'PESQUISA' AND termo_pesquisa IS NOT NULL
+            AND alvo_tipo IS NULL AND alvo_id IS NULL)
+        OR (tipo <> 'PESQUISA' AND termo_pesquisa IS NULL
+            AND alvo_tipo IS NOT NULL AND alvo_id IS NOT NULL)
     )
 );
 ```
+
+Os dados iniciais da branch criam os três tipos de utilizador e dez preferências (História e Património, Museus e Arte, Natureza, Gastronomia, Arquitetura, Praias e Lazer, Cultura e Entretenimento, Desporto e Atividades, Religião, Miradouros e Paisagens).
 
 ### 2.3 Decisões de modelação
 
 - **Normalização (3NF):** `utilizador_preferencia` resolve a relação N:M entre utilizadores e preferências. Não há dependências transitivas.
 - **Reviews fora do PostgreSQL:** são texto livre, lidas sempre por alvo e crescem com o uso, por isso ficam no MongoDB, junto aos destinos e POIs que descrevem (secção 3). O custo é não haver FK para `utilizador`: o serviço valida o utilizador através do `PostgresMediator` antes de escrever a review.
-- **Referências lógicas** (`favorito.destino_id`, `historico_atividade.alvo_id`): não há FK real para o MongoDB. A integridade é garantida na aplicação, e o serviço valida o ID com o `MongoMediator` antes do INSERT.
-- **Transações ACID:** valem dentro do PostgreSQL, por exemplo criar o utilizador e as suas preferências iniciais na mesma transação. Escrever uma review e registá-la no histórico envolve duas bases e deixa de ser atómico. A ordem é guardar a review (MongoDB) e só depois o histórico (PostgreSQL). O histórico é secundário, por isso uma falha nesse passo repete-se sem afetar a review.
+- **Referências lógicas** (`favorito.destino_id`, `historico_atividade.alvo_id`): não há FK real para o MongoDB. Propõe-se que o serviço valide o ID com o `MongoMediator` antes do INSERT; esta validação não impede que o destino seja removido entretanto, pelo que são necessárias regras de remoção e reconciliação.
+- **Transações ACID:** valem dentro do PostgreSQL, por exemplo criar o utilizador e as suas preferências iniciais na mesma transação. Escrever uma review e registá-la no histórico envolve duas bases e deixa de ser atómico. Propõe-se guardar primeiro a review e depois o histórico, registando e repetindo falhas deste último passo. A repetição requer uma chave de idempotência para não duplicar eventos; o mecanismo ainda não está implementado.
 - **Histórico:** é a tabela que mais cresce. Se for muito volumosa, avaliar particionar por data ou movê-la para o MongoDB com o *bucket pattern*.
 
 ### 2.4 Índices
@@ -168,6 +197,8 @@ CREATE INDEX idx_hist_user_data ON historico_atividade (utilizador_id, criado_em
 -- favoritos já têm índice pela PK (utilizador_id, destino_id)
 -- preferências já têm índice pela PK (utilizador_id, preferencia_id)
 ```
+
+A branch `analysis/mariana` cria ainda `idx_up_preferencia` (`utilizador_preferencia(preferencia_id)`) e `idx_favorito_destino` (`favorito(destino_id)`). Nenhuma das ações da secção 10 filtra por preferência ou por destino sem o utilizador, por isso estes dois índices só compensam se existir uma query que os use (por exemplo, utilizadores com uma preferência, como em `queries.sql`). Cada índice custa espaço e abrandamento nas escritas.
 
 ### 2.5 Queries representativas
 
@@ -192,10 +223,10 @@ ORDER BY up.peso DESC;
 
 | Caso | Query | Esperado |
 |---|---|---|
-| Índice ajuda | `WHERE utilizador_id = 42 ORDER BY criado_em DESC LIMIT 50` em `historico_atividade` com milhões de linhas, antes e depois de `idx_hist_user_data` | `Seq Scan` com `Sort` passa a `Index Scan`, sem ordenação porque o índice já está por data |
-| Índice ajuda pouco | `WHERE tipo = 'VISTA'` com um índice só sobre `tipo` (criado só para a experiência), quando a maioria das linhas é `VISTA` | Baixa seletividade. O planner mantém o `Seq Scan` |
+| Índice ajuda | `WHERE utilizador_id = 42 ORDER BY criado_em DESC LIMIT 50` em `historico_atividade`, antes e depois de `idx_hist_user_data` | O índice pode permitir um `Index Scan` sem ordenação adicional |
+| Índice ajuda pouco | `WHERE tipo = 'VISTA'` com um índice só sobre `tipo` (criado só para a experiência), quando a maioria das linhas é `VISTA` | Baixa seletividade; o planner pode preferir `Seq Scan` |
 
-Medir com `EXPLAIN (ANALYZE, BUFFERS)` e comparar tempo, tipo de scan e *buffers*.
+Medir com `EXPLAIN (ANALYZE, BUFFERS)` e comparar tempo, tipo de scan e *buffers*. São hipóteses: o plano depende dos dados, das estatísticas e do custo estimado.
 
 ---
 
@@ -277,16 +308,15 @@ Uma única coleção `reviews` (polymorphic pattern) guarda as reviews de destin
 - o agregado (`rating_medio`, `n_reviews`) e as últimas reviews ficam dentro do próprio destino ou POI, para a página de detalhe precisar de uma só leitura;
 - `utilizador_id` é um ID lógico para o PostgreSQL, e `utilizador_nome` é copiado (extended reference) para listar reviews sem consultar outra base. Se o utilizador mudar de nome, atualiza-se em lote, o que é raro.
 
-Há uma review por utilizador e alvo (índice único), e editar é um `updateOne` sobre esse documento.
+Um utilizador pode criar várias reviews para o mesmo alvo. O exemplo seguinte ilustra as operações individuais; não deve ser usado para escritas concorrentes fora de uma transação.
 
 ```js
-// criar ou editar a review de um utilizador a um POI
-db.reviews.updateOne(
-  { utilizador_id: 42, alvo_tipo: "POI", alvo_id: "poi_node_123456" },
-  { $set: { rating: 5, comentario: "Vale a visita.", utilizador_nome: "Ana", atualizado_em: new Date() },
-    $setOnInsert: { criado_em: new Date() } },
-  { upsert: true }
-)
+// criar uma review de um utilizador a um POI
+db.reviews.insertOne({
+  utilizador_id: 42, alvo_tipo: "POI", alvo_id: "poi_node_123456",
+  rating: 5, comentario: "Vale a visita.", utilizador_nome: "Ana",
+  criado_em: new Date(), atualizado_em: new Date()
+})
 
 // computed pattern + subset pattern: refaz o agregado do alvo a partir de reviews
 const stats = db.reviews.aggregate([
@@ -304,7 +334,7 @@ db.pois.updateOne({ _id: "poi_node_123456" },
   { $set: { rating_medio: stats.rating_medio, n_reviews: stats.n_reviews, reviews_recentes: recentes } })
 ```
 
-Guardar a review e recalcular o agregado são duas operações. O recálculo refaz sempre o valor a partir da coleção `reviews`, por isso é idempotente: se falhar, repete-se sem risco de contagens duplicadas (o que aconteceria com `$inc`). Esta lógica fica no `MongoMediator` (`guardar_review` e `recalcular_rating`).
+O `MongoMediator.criar_review` valida o alvo, insere uma review e atualiza o agregado na mesma transação MongoDB, com leitura `snapshot` e escrita `majority`. O `recalcular_rating` também usa uma transação; transações concorrentes que alterem o mesmo alvo podem ser repetidas pelo PyMongo. É necessário um replica set ou cluster com suporte a transações. Escritas diretas, incluindo o seed, não passam pelo mediador e podem deixar o agregado desatualizado; o seed deve ser usado apenas para demonstração, sem escritas concorrentes. A consistência com o PostgreSQL continua separada desta transação.
 
 Índices:
 
@@ -315,8 +345,8 @@ db.pois.createIndex({ "atributos.k": 1, "atributos.v": 1 })
 db.pois.createIndex({ rating_medio: -1 })
 db.destinos.createIndex({ centro: "2dsphere" })
 db.destinos.createIndex({ nome: 1 }, { unique: true })
-// uma review por utilizador e alvo; o prefixo utilizador_id serve também as reviews de um utilizador
-db.reviews.createIndex({ utilizador_id: 1, alvo_tipo: 1, alvo_id: 1 }, { unique: true })
+// índice não único para reviews de um utilizador e alvo
+db.reviews.createIndex({ utilizador_id: 1, alvo_tipo: 1, alvo_id: 1, criado_em: -1 })
 // reviews de um alvo, da mais recente para a mais antiga
 db.reviews.createIndex({ alvo_tipo: 1, alvo_id: 1, criado_em: -1 })
 ```
@@ -337,11 +367,20 @@ Cenário de índice (Parte II-B):
 
 | Caso | Query | Esperado |
 |---|---|---|
-| Índice ajuda | `$near` a 2 km, antes e depois do `2dsphere` | `COLLSCAN` passa a `IXSCAN`, `totalDocsExamined` desce muito |
-| Índice ajuda (reviews) | `find({alvo_tipo: "POI", alvo_id: "..."}).sort({criado_em: -1})` em `reviews` com milhões de documentos, antes e depois do índice composto | `COLLSCAN` com `SORT` em memória passa a `IXSCAN` sem `SORT` |
+| Índice ajuda (reviews) | `find({alvo_tipo: "POI", alvo_id: "..."}).sort({criado_em: -1})` em `reviews`, antes e depois do índice composto | O índice pode reduzir documentos examinados e evitar um `SORT` em memória |
 | Índice ajuda pouco | `{tipo: "restaurante"}` quando representa a maioria dos documentos, ou coleção pequena | Baixa seletividade. O planner pode preferir o scan |
 
-Medir com `explain("executionStats")`.
+Medir com `explain("executionStats")`; confirmar os planos e o número de documentos e chaves examinados. A pesquisa geográfica `$near` da PoC exige um índice geoespacial, pelo que não serve para comparar a mesma query com e sem `2dsphere`.
+
+Para repetir a comparação sem alterar índices nem dados, com o ambiente virtual e as credenciais da secção 9:
+
+```sh
+python mongo/experiencias.py --alvo-id poi_clerigos --repeticoes 5
+```
+
+O script força um scan natural e depois o índice `idx_reviews_alvo_data` sobre a mesma query, indica os planos, documentos e chaves examinados e latências observadas pelo cliente. Faz uma leitura de aquecimento antes de cada série, mas não controla a cache; as latências incluem rede. Os hints comparam planos forçados, não a remoção física de um índice nem necessariamente a escolha do planner.
+
+Medição de 2 de dezembro de 2026: MongoDB 8.0.39, duas reviews no total e uma para o alvo. O scan examinou dois documentos e teve `COLLSCAN` + `SORT`; o índice examinou um documento e uma chave, com `IXSCAN` e sem `SORT`. Com apenas duas reviews não é possível tirar conclusões representativas sobre desempenho; falta repetir com dados em volume e distribuição documentada.
 
 ---
 
@@ -359,7 +398,7 @@ flowchart LR
     U --> Q[(Qdrant<br/>coleção pois)]
 ```
 
-O `texto_hash` no payload torna a carga idempotente: só se recalcula o embedding quando a descrição mudou.
+Propõe-se guardar `texto_hash` no payload para evitar recalcular o embedding quando o texto de entrada não mudou. O exemplo de geração abaixo é ilustrativo e ainda não implementa essa verificação nem a atualização dos restantes campos do payload.
 
 ### 4.2 Estrutura da coleção
 
@@ -529,20 +568,17 @@ sequenceDiagram
     A-->>U: resultados ordenados por score
 ```
 
-**Explorar perto de mim** (MongoDB e PostgreSQL):
+**Explorar perto de mim** (só MongoDB; a marca de favorito dos destinos é feita no frontend com a lista de A8, secção 10):
 
 ```mermaid
 sequenceDiagram
     participant U as Utilizador
-    participant A as Serviço de exploração
+    participant A as Router de exploração
     participant M as MongoMediator<br/>(MongoDB)
-    participant P as PostgresMediator<br/>(PostgreSQL)
     U->>A: POIs a 2 km, tipo museu
     A->>M: pois_perto(lat, lon, 2000, museu)
     M-->>A: POIs
-    A->>P: listar_favoritos(utilizador)
-    P-->>A: destino_ids
-    A-->>U: POIs com marca de favorito
+    A-->>U: POIs
 ```
 
 **Recomendação** (as três bases):
@@ -576,13 +612,12 @@ sequenceDiagram
     U->>A: nota 5 e comentário sobre poi_node_123456
     A->>P: obter utilizador (id e nome)
     P-->>A: utilizador_id, nome
-    A->>M: guardar_review (valida o alvo e faz upsert)
-    A->>M: recalcular_rating (rating_medio, n_reviews, reviews_recentes)
+    A->>M: criar_review (valida alvo, insere e recalcula em transação)
     A->>P: registar_atividade (REVIEW)
     A-->>U: review guardada
 ```
 
-A ordem das escritas importa: a review (fonte de verdade) é guardada primeiro e o histórico depois. Se o último passo falhar, repete-se sem afetar a review.
+A ordem das escritas importa: propõe-se guardar primeiro a review (fonte de verdade) e depois o histórico. A recuperação de falhas e a repetição idempotente do registo de histórico ainda têm de ser definidas.
 
 ---
 
@@ -591,13 +626,13 @@ A ordem das escritas importa: a review (fonte de verdade) é guardada primeiro e
 | Funcionalidade | PostgreSQL | MongoDB | Qdrant |
 |---|---|---|---|
 | Tourist Information | | X | |
-| Geographic Exploration | favoritos (marca) | X | |
+| Geographic Exploration | | X | |
 | User Profile | X | | |
 | Reviews | histórico (registo) | X | |
 | Natural Language Search | histórico | X | X |
 | Recommendations | X | X (reviews e POIs) | X |
 
-As funcionalidades com mais de uma base (requisito de integração) são: pesquisa em linguagem natural, explorar perto de mim e recomendações. Escrever reviews também cruza o PostgreSQL (utilizador e histórico) e o MongoDB (review e rating).
+As funcionalidades com mais de uma base (requisito de integração) são: pesquisa em linguagem natural, recomendações, escrever reviews (PostgreSQL para o utilizador e o histórico, MongoDB para a review e o rating) e guardar favoritos (MongoDB valida o destino, PostgreSQL guarda o favorito).
 
 ---
 
@@ -611,7 +646,7 @@ As funcionalidades com mais de uma base (requisito de integração) são: pesqui
 6. Mediadores: confirmar a variante embebida no backend (proposta) ou serviços independentes, e a estrutura de pacotes (`routers/`, `services/`, `mediators/`).
 7. Reviews no MongoDB: confirmar a mudança face à versão anterior (o PostgreSQL deixou de ter a tabela `review` e a vista materializada de rating) e a ordem das escritas entre bases.
 
-## 9. PoC MongoDB: backend e frontend
+## 9. PoC PostgreSQL e MongoDB: backend e frontend
 
 A PoC usa FastAPI, PyMongo e HTML/CSS/JavaScript. O backend lê `MONGODB_URI` de `mongo/atlas-credentials.env` (ficheiro local ignorado pelo Git) e usa `smart_tourism` por omissão. Não colocar credenciais no código nem no README.
 
@@ -627,6 +662,164 @@ uvicorn app.main:app --app-dir backend --reload
 
 Abrir `http://127.0.0.1:8000`. A documentação interativa da API fica em `http://127.0.0.1:8000/docs`. A interface permite filtrar POIs, pesquisar por proximidade e consultar reviews.
 
-Para carregar dados de demonstração, abrir `mongo/seed.mongodb.js` como MongoDB Playground, selecionar a connection usada para criar o schema e executar. O seed usa `updateOne` com `upsert`, pelo que pode ser executado novamente sem duplicar os documentos.
+Para utilizar conta, preferências, favoritos, histórico e escrita de reviews, criar um ficheiro local `.env` na raiz do projeto (ignorado pelo Git). Não partilhar nem fazer commit deste ficheiro:
 
-A criação de reviews não é exposta nesta fatia: segundo o desenho, o serviço deve validar o utilizador através do `PostgresMediator` antes de chamar o MongoDB. O endpoint de leitura de reviews já está disponível.
+```dotenv
+DATABASE_URL="host=SERVIDOR port=PORTA dbname=smart_tourism user=UTILIZADOR password=PALAVRA_PASSE"
+SESSION_SECRET="SUBSTITUIR_POR_UMA_CHAVE_ALEATORIA_COM_PELO_MENOS_32_CARACTERES"
+SESSION_HTTPS_ONLY=false
+```
+
+Uma chave aleatória pode ser gerada com `python -c "import secrets; print(secrets.token_urlsafe(32))"` e copiada para `SESSION_SECRET`. Reiniciar o backend após alterar o ficheiro. `SESSION_HTTPS_ONLY=false` é apenas para desenvolvimento local em HTTP; em HTTPS usar `true`. A conta da aplicação é separada da conta de acesso à base de dados.
+
+O PostgreSQL deve conter o esquema e os dados iniciais de `postgresql/create_tables.sql` e `postgresql/insert_initial_data.sql` (incluindo o tipo `Turista`). Para guardar lugares favoritos, executar também `postgresql/create_favorito_poi.sql`: cria uma tabela separada e preserva os destinos favoritos já guardados, que não podem ser convertidos automaticamente em lugares. Os scripts de esquema e dados iniciais não são migrações idempotentes: verificar primeiro o estado da base partilhada e coordenar com a equipa antes de os executar. Não carregar `insert_test_data.sql` numa base partilhada sem acordo; inclui passwords de teste que não permitem login. O código não executa estes scripts automaticamente.
+
+Os testes podem ser executados com `python -m unittest discover -s backend/tests -v`. Para executar também os testes de integração, configurar `TEST_DATABASE_URL` para uma base PostgreSQL **isolada de teste**. Para testar igualmente as duas bases, definir `TEST_MONGODB_URI`; os testes criam e removem apenas um schema PostgreSQL e uma base MongoDB temporários de nome aleatório. Não apontar estas variáveis para dados partilhados.
+
+Para permitir várias reviews por utilizador num MongoDB existente, executar primeiro `mongo/migrate_reviews_multiple.js` como MongoDB Playground na ligação correta. O script substitui o índice único, sem apagar reviews. Não executar enquanto coexistirem versões antigas do backend que gravem reviews. O `mongo/schema.js` atualizado destina-se a bases novas ou já migradas.
+
+Para carregar dados de demonstração, abrir `mongo/seed.mongodb.js` como MongoDB Playground, selecionar a connection usada para criar o schema e executar. O seed usa `updateOne` com `upsert` e apenas insere se não existir uma review correspondente.
+
+O seed não recalcula `rating_medio`, `n_reviews` ou `reviews_recentes` nos destinos e POIs. Esses campos são atualizados quando uma review é guardada pelo mediador ou quando se chama `recalcular_rating` para o alvo.
+
+A interface permite iniciar sessão em `/login.html` e criar conta em `/register.html`, acessíveis através de «Entrar / Registar». Depois de entrar, o perfil na página de exploração permite editar preferências, guardar favoritos, consultar atividade e criar reviews de POIs. A API também suporta reviews de destinos. O MongoDB tem de suportar transações; se o registo no histórico falhar depois de a review ser guardada, a API devolve `503` a indicar explicitamente que a review foi guardada. Não existe ainda reconciliação automática entre as bases.
+
+## 10. Ações do cliente e requisitos do backend
+
+Esta secção parte do que o utilizador faz na interface e deduz o que o backend tem de expor. O objetivo é a versão mais simples que cumpre o enunciado: as funcionalidades pedidas, três ou mais integrações entre bases (uma com o Qdrant) e nada além disso. Os endpoints são propostas a validar pela equipa. O estado reflete o código atual: `backend/app/main.py`, `mongo_mediator.py` e `frontend/app.js`.
+
+### 10.1 Simplificações assumidas
+
+| Tema | Decisão simples | Fica de fora |
+|---|---|---|
+| Utilizadores | Registo e login com e-mail e palavra-passe. A palavra-passe é guardada com hash (`bcrypt` ou `argon2`) em `password_hash`. A sessão é um cookie assinado (`SessionMiddleware` do Starlette) com o `utilizador_id`, sem tabela de sessões. As rotas do utilizador são `/api/me/...` e o backend lê o `utilizador_id` da sessão, nunca do pedido | Tokens JWT, refresh tokens, recuperação de palavra-passe, confirmação de e-mail, funcionalidades próprias de Administrador e Gestor de conteúdos (os tipos existem na tabela `tipo_utilizador`, mas o enunciado não os exige), limite de tentativas |
+| Favoritos | A interface guarda POIs; os destinos existentes permanecem na tabela original e na API | Conversão automática de destinos em POIs |
+| Embeddings | Só dos POIs (ponto 5 da secção 8). Coleção `pois` apenas | Coleção `destinos` no Qdrant |
+| Histórico | Regista pesquisas, favoritos e reviews | Registo de vistas (gera muito volume) |
+| Reviews | Criar várias reviews por utilizador e alvo; `PUT` anterior atualiza a mais recente | Apagar reviews e contas |
+| Listas | Parâmetro `limite` | Paginação por cursor |
+| Consistência | Review e agregado na mesma transação MongoDB; histórico PostgreSQL numa operação posterior. Se o histórico falhar, o erro é registado e a API indica que a review já foi guardada | Reintentos entre bases, chaves de idempotência, rotina de reconciliação |
+| Marca de favorito na exploração | O frontend pede os favoritos do utilizador uma vez e marca os destinos | Cruzamento no backend |
+| Cache | Sem Redis (está só como opcional no diagrama) | Cache |
+
+Quem não tem sessão pode usar A1 a A4, registo e login; A11 continua por implementar. As rotas de perfil e preferências exigem sessão e devolvem `401` sem ela, quando a sessão está configurada. O `password_hash` do DDL (secção 2.2) mantém-se como está.
+
+### 10.2 Ações, endpoints e bases envolvidas
+
+Legenda: **L** = leitura, **E** = escrita. Estado: Feito, Por fazer.
+
+| # | Funcionalidade | Ação do cliente | Endpoint proposto | Bases (mediadores) | Estado |
+|---|---|---|---|---|---|
+| A1 | Informação turística | Listar destinos | `GET /api/destinations` | Mongo L | Feito |
+| A2 | Informação turística | Listar e filtrar POIs (destino, tipo, texto) | `GET /api/pois` | Mongo L | Feito (o texto é uma pesquisa `$regex`, não semântica) |
+| A3 | Informação turística | Ver o detalhe de um POI e as suas reviews | `GET /api/pois/{id}`, `GET /api/reviews` | Mongo L | Feito |
+| A4 | Exploração geográfica | POIs perto de um ponto, com raio e tipo | `GET /api/pois/near` | Mongo L | Feito |
+| A5 | Perfil | Registar conta (nome, e-mail, palavra-passe, país) | `POST /api/auth/register` | Postgres E | Feito |
+| A6 | Perfil | Iniciar e terminar sessão | `POST /api/auth/login`, `POST /api/auth/logout` | Postgres L | Feito |
+| A7 | Perfil | Ver o perfil, escolher preferências e pesos | `GET /api/me`, `GET /api/preferences`, `GET` e `PUT /api/me/preferences` | Postgres L/E (as preferências numa transação) | Feito |
+| A8 | Perfil | Guardar, listar e remover lugares favoritos; manter a API de destinos | `GET /api/me/favorite-pois`, `PUT` e `DELETE /api/me/favorite-pois/{poi_id}`; destinos em `/api/me/favorites` | Mongo L (valida o alvo), Postgres L/E (favorito e histórico) | Feito; POIs requerem `create_favorito_poi.sql` |
+| A9 | Perfil | Ver o histórico de atividade | `GET /api/me/activity` | Postgres L | Feito |
+| A10 | Reviews | Criar reviews de um destino ou POI | `POST /api/me/reviews/{alvo_tipo}/{alvo_id}`; `PUT` atualiza a mais recente ou cria se não existir | Postgres L (utilizador), Mongo E (review e agregados), Postgres E (histórico) | Requer migração do índice existente |
+| A11 | Pesquisa em linguagem natural | Pesquisar por frase | `GET /api/search?q=...` | Qdrant L, Mongo L, Postgres E (histórico, só com sessão) | Por fazer |
+| A12 | Recomendações | Obter recomendações personalizadas | `GET /api/me/recommendations` | Postgres L, Mongo L, Qdrant L, Mongo L (POIs) | Por fazer |
+
+Integrações entre bases (requisito do enunciado): A8 (MongoDB e PostgreSQL), A10 (PostgreSQL e MongoDB), A11 (Qdrant, MongoDB e PostgreSQL) e A12 (as três). A11 e A12 cobrem a exigência de usar o Qdrant.
+
+A3 devolve os campos de agregado quando estão presentes no POI. O frontend atual obtém também as reviews completas num pedido separado.
+
+**Regras mínimas das ações mais complexas**
+
+- **A5 (registo):** o e-mail é único (`409` se já existe). Grava o hash da palavra-passe, nunca o texto, e atribui o tipo `Turista` (`tipo_utilizador_id` é obrigatório).
+- **A6 (login):** compara a palavra-passe com o hash e, se coincidir, guarda o `utilizador_id` na sessão. Erro com a mesma resposta (`401`) para e-mail desconhecido ou palavra-passe errada.
+- **A8 (favorito):** confirma no MongoDB que o lugar ou destino existe (`404` se não), grava o favorito no PostgreSQL e regista a atividade `FAVORITO` apenas quando é novo. Um lugar removido do MongoDB continua removível dos favoritos.
+- **A10 (review):** confirma o utilizador no PostgreSQL; o mediador MongoDB confirma o alvo e insere a review e recalcula o agregado na mesma transação (secção 3). Depois, regista a atividade `REVIEW` no PostgreSQL.
+- **A11 (pesquisa):** gera o embedding da frase, pede os POIs mais próximos ao Qdrant, completa-os com o MongoDB mantendo a ordem do score e regista a atividade `PESQUISA`. Sem sessão, não regista.
+- **A12 (recomendação):**
+  1. Obtém do MongoDB os POIs que o utilizador avaliou com nota 4 ou mais.
+  2. Se existirem, pede ao Qdrant os POIs semelhantes a esses.
+  3. Se não existirem, faz uma pesquisa semântica com o texto das preferências de maior peso (do PostgreSQL), como em A11, mas sem registar atividade.
+  4. Exclui os POIs que o utilizador já avaliou e devolve os documentos completos do MongoDB.
+
+### 10.3 Ecrãs
+
+| Ecrã | Ações | O que o backend tem de fornecer |
+|---|---|---|
+| Entrar e registar | A5, A6 | Registo e sessão; o frontend mostra os ecrãs seguintes conforme exista sessão |
+| Explorar | A1, A2, A4, A11, A8 (marcar favorito) | Listagens filtradas, POIs por localização, pesquisa semântica e, com sessão, favoritos do utilizador |
+| Detalhe do POI | A3, A10 | POI com reviews e, com sessão, formulário de review |
+| Perfil | A7 a A9 | Perfil, preferências, favoritos e histórico |
+| Para mim | A12 | Lista de POIs recomendados |
+
+### 10.4 O que o backend precisa
+
+**Mediadores**
+
+- `PostgresMediator`: `criar_utilizador`, `obter_utilizador_por_email`, `obter_utilizador`, `listar_preferencias`, `guardar_preferencias`, `adicionar_favorito`, `remover_favorito`, `listar_favoritos`, `registar_atividade`, `historico_recente`.
+- `QdrantMediator`: `indexar_poi`, `pesquisar`, `recomendar`.
+- `MongoMediator`: leituras, `criar_review`, `guardar_review`, `recalcular_rating` e `reviews_do_utilizador(utilizador_id, rating_min)` implementados. A10 utiliza `criar_review`.
+
+**Serviços (só onde se cruzam bases)**
+
+- Quatro serviços: favoritos (A8), reviews (A10), pesquisa (A11) e recomendações (A12).
+- As restantes rotas chamam diretamente o mediador respetivo, sem serviço.
+- O modelo de embeddings é carregado uma vez no arranque.
+
+**Autenticação**
+
+- `SessionMiddleware` com chave secreta em `SESSION_SECRET` (ficheiro local ignorado pelo Git, como `MONGODB_URI`), cookie `HttpOnly` e `SameSite=Lax`.
+- Uma dependência FastAPI (`utilizador_atual`) devolve o `utilizador_id` da sessão ou `401`. É usada em todas as rotas `/api/me`, e de forma opcional em A11.
+- Biblioteca de hash de palavras-passe em `backend/requirements.txt`.
+
+**Validação e erros**
+
+- Modelos Pydantic: e-mail válido, palavra-passe com tamanho mínimo, `rating` de 1 a 5, comentário com tamanho máximo, `peso` de 1 a 5 e `q` com tamanho mínimo e máximo.
+- Um `alvo_id` ou `destino_id` que não existe no MongoDB devolve `404`.
+- Erros previstos: `401`, `404`, `409`, `422` e `503` (hoje só se trata `PyMongoError`; o PostgreSQL e o Qdrant também têm de ser tratados).
+
+**Dados e carga**
+
+- Os scripts `postgresql/` foram copiados da branch `analysis/mariana`; falta confirmar o esquema existente na base partilhada antes de os executar ou alterar.
+- Os dados de teste da branch não servem para a demonstração: os `password_hash` são texto de teste (`HASH_DE_TESTE_...`), por isso o login falharia, e os favoritos e o histórico usam `DESTINO_TESTE_001`, que não existe no MongoDB. A carga de demonstração tem de usar hashes reais e `destino_id` e `poi_id` do seed do MongoDB.
+- Os dados de teste são poucos (três utilizadores e um utilizador com atividade); a Parte II-B precisa de histórico em volume.
+- Script de carga do PostgreSQL: preferências e utilizadores de demonstração (com palavra-passe de demonstração guardada com hash), mais histórico em volume para a Parte II-B.
+- Script de ingestão MongoDB para Qdrant, executado uma vez (e de novo quando os POIs mudam), com `uuid5(poi_id)` e `texto_hash` (secção 4).
+
+**Testes**
+
+- Serviços de reviews e de recomendação com mediadores simulados: ordem das escritas, caso sem reviews e comportamento quando o histórico falha.
+- Um teste de API por ação da tabela 10.2, incluindo os erros esperados.
+- Autenticação: login com palavra-passe errada, rota `/api/me` sem sessão e um utilizador sem acesso aos dados de outro.
+
+### 10.5 Pontos a confirmar
+
+1. Cookie de sessão assinado (proposta) ou token. O cookie é mais simples com o frontend servido pelo mesmo backend.
+2. Quantas preferências entram no texto da recomendação sem reviews (proposta: as três de maior peso).
+
+### 10.6 Ordem de implementação sugerida
+
+1. `PostgresMediator`, registo, login e sessão (A5, A6), e perfil e preferências (A7).
+2. Favoritos e histórico (A8, A9).
+3. Reviews (A10).
+4. Ingestão para o Qdrant e `QdrantMediator`, e a pesquisa semântica (A11).
+5. Recomendações (A12).
+6. Carga de dados em volume e experiências da Parte II-B.
+
+Com esta ordem, as integrações de PostgreSQL com MongoDB (A8 e A10) ficam completas no passo 3, e as que usam o Qdrant (A11 e A12) nos passos 4 e 5.
+
+## 11. Aplicação dos conteúdos das aulas e avaliação pendente
+
+| Conteúdo | Aplicação ao projeto |
+|---|---|
+| [T05: NoSQL e agregados](https://moodle.isep.ipp.pt/mod/resource/view.php?id=85128) | Modelar em conjunto os dados acedidos na página de detalhe; manter as reviews completas separadas e apenas um subconjunto limitado no POI ou destino, evitando arrays de crescimento ilimitado. As cópias e os valores calculados exigem atualização e reconciliação. |
+| [T02/T03: otimização de queries](https://moodle.isep.ipp.pt/mod/resource/view.php?id=82184) | Filtrar por utilizador, destino ou alvo e devolver apenas os campos necessários antes de cruzar resultados. Comparar estimativas e planos com a execução real; a seletividade e a distribuição dos dados influenciam o plano escolhido. |
+| [T04: índices](https://moodle.isep.ipp.pt/mod/resource/view.php?id=83532) | Escolher índices para consultas reais: por exemplo, `(utilizador_id, criado_em DESC)` para histórico recente e `(alvo_tipo, alvo_id, criado_em)` para reviews por alvo. A melhoria de leitura tem custos de espaço e de manutenção nas escritas. |
+| [TP02: vistas materializadas](https://moodle.isep.ipp.pt/mod/resource/view.php?id=80468) | Resultados pré-calculados poupam leituras e agregações, mas exigem espaço e uma política de atualização. O rating no MongoDB é um valor calculado, não uma vista materializada PostgreSQL; qualquer vista relacional seria uma alternativa a avaliar, não uma funcionalidade existente. |
+
+Para a Parte II-B do [enunciado](https://moodle.isep.ipp.pt/mod/resource/view.php?id=84518), falta executar experiências nas três bases, com queries ligadas às funcionalidades implementadas:
+
+1. Preparar dados representativos, registar volumes, distribuição, versões e índices existentes; usar a mesma query, parâmetros e dados nas comparações.
+2. No PostgreSQL e no MongoDB, comparar os planos e métricas antes e depois dos índices escolhidos; incluir também um caso de baixa seletividade ou coleção pequena. Não remover índices necessários à PoC em produção.
+3. No Qdrant, comparar pesquisa exata e pesquisa aproximada com HNSW, registando configuração, latências e `recall@10`; a pesquisa exata é uma referência sem uso de HNSW na consulta, não prova de remoção física do índice. Para filtros de payload, comparar também com e sem o índice correspondente.
+4. Repetir medições, indicar condições de cache e reportar resultados observados, incluindo casos em que o índice não ajuda. A secção 3 regista uma medição preliminar com uma coleção muito pequena.
+
+O enunciado também exige declarar a utilização de ferramentas de IA no relatório final. As referências acima requerem acesso ao Moodle da disciplina.

@@ -1,5 +1,9 @@
 import re
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from pymongo.read_concern import ReadConcern
+from pymongo.write_concern import WriteConcern
 
 
 class MongoMediator:
@@ -81,4 +85,213 @@ class MongoMediator:
     ) -> list[dict[str, Any]]:
         filtro = {"alvo_tipo": alvo_tipo, "alvo_id": alvo_id}
         documentos = self._database.reviews.find(filtro).sort("criado_em", -1).limit(limite)
+        return [self._document(documento) for documento in documentos]
+
+    @staticmethod
+    def _colecao_alvo(alvo_tipo: Literal["DESTINO", "POI"]) -> str:
+        colecoes = {"DESTINO": "destinos", "POI": "pois"}
+        try:
+            return colecoes[alvo_tipo]
+        except KeyError as error:
+            raise ValueError(f"Tipo de alvo inválido: {alvo_tipo}") from error
+
+    def criar_review(
+        self,
+        utilizador_id: int,
+        utilizador_nome: str,
+        alvo_tipo: Literal["DESTINO", "POI"],
+        alvo_id: str,
+        rating: int,
+        comentario: str,
+    ) -> dict[str, Any] | None:
+        colecao_alvo = self._colecao_alvo(alvo_tipo)
+        with self._database.client.start_session() as sessao:
+            return sessao.with_transaction(
+                lambda sessao: self._criar_review(
+                    sessao, colecao_alvo, utilizador_id, utilizador_nome,
+                    alvo_tipo, alvo_id, rating, comentario,
+                ),
+                read_concern=ReadConcern("snapshot"),
+                write_concern=WriteConcern("majority"),
+            )
+
+    def _criar_review(
+        self,
+        sessao: Any,
+        colecao_alvo: str,
+        utilizador_id: int,
+        utilizador_nome: str,
+        alvo_tipo: Literal["DESTINO", "POI"],
+        alvo_id: str,
+        rating: int,
+        comentario: str,
+    ) -> dict[str, Any] | None:
+        if getattr(self._database, colecao_alvo).find_one(
+            {"_id": alvo_id}, {"_id": 1}, session=sessao,
+        ) is None:
+            return None
+        agora = datetime.now(timezone.utc)
+        review = {
+            "utilizador_id": utilizador_id,
+            "utilizador_nome": utilizador_nome,
+            "alvo_tipo": alvo_tipo,
+            "alvo_id": alvo_id,
+            "rating": rating,
+            "comentario": comentario,
+            "criado_em": agora,
+            "atualizado_em": agora,
+        }
+        result = self._database.reviews.insert_one(review, session=sessao)
+        review["_id"] = result.inserted_id
+        self._recalcular_rating(sessao, colecao_alvo, alvo_tipo, alvo_id)
+        return self._document(review)
+
+    def guardar_review(
+        self,
+        utilizador_id: int,
+        utilizador_nome: str,
+        alvo_tipo: Literal["DESTINO", "POI"],
+        alvo_id: str,
+        rating: int,
+        comentario: str,
+    ) -> dict[str, Any] | None:
+        colecao_alvo = self._colecao_alvo(alvo_tipo)
+        with self._database.client.start_session() as sessao:
+            return sessao.with_transaction(
+                lambda sessao: self._guardar_review(
+                    sessao, colecao_alvo, utilizador_id, utilizador_nome,
+                    alvo_tipo, alvo_id, rating, comentario,
+                ),
+                read_concern=ReadConcern("snapshot"),
+                write_concern=WriteConcern("majority"),
+            )
+
+    def _guardar_review(
+        self,
+        sessao: Any,
+        colecao_alvo: str,
+        utilizador_id: int,
+        utilizador_nome: str,
+        alvo_tipo: Literal["DESTINO", "POI"],
+        alvo_id: str,
+        rating: int,
+        comentario: str,
+    ) -> dict[str, Any] | None:
+        if getattr(self._database, colecao_alvo).find_one(
+            {"_id": alvo_id},
+            {"_id": 1},
+            session=sessao,
+        ) is None:
+            return None
+
+        agora = datetime.now(timezone.utc)
+        review = self._database.reviews.find_one_and_update(
+            {
+                "utilizador_id": utilizador_id,
+                "alvo_tipo": alvo_tipo,
+                "alvo_id": alvo_id,
+            },
+            {
+                "$set": {
+                    "utilizador_nome": utilizador_nome,
+                    "rating": rating,
+                    "comentario": comentario,
+                    "atualizado_em": agora,
+                },
+                "$setOnInsert": {"criado_em": agora},
+            },
+            upsert=True,
+            return_document=True,
+            sort=[("criado_em", -1), ("_id", -1)],
+            session=sessao,
+        )
+        if review is None:
+            raise RuntimeError("A review não foi devolvida após o upsert.")
+        self._recalcular_rating(sessao, colecao_alvo, alvo_tipo, alvo_id)
+        return self._document(review)
+
+    def recalcular_rating(
+        self,
+        alvo_tipo: Literal["DESTINO", "POI"],
+        alvo_id: str,
+    ) -> dict[str, Any]:
+        colecao_alvo = self._colecao_alvo(alvo_tipo)
+        with self._database.client.start_session() as sessao:
+            return sessao.with_transaction(
+                lambda sessao: self._recalcular_rating(
+                    sessao, colecao_alvo, alvo_tipo, alvo_id,
+                ),
+                read_concern=ReadConcern("snapshot"),
+                write_concern=WriteConcern("majority"),
+            )
+
+    def _recalcular_rating(
+        self,
+        sessao: Any,
+        colecao_alvo: str,
+        alvo_tipo: Literal["DESTINO", "POI"],
+        alvo_id: str,
+    ) -> dict[str, Any]:
+        filtro = {"alvo_tipo": alvo_tipo, "alvo_id": alvo_id}
+        agregados = list(
+            self._database.reviews.aggregate(
+                [
+                    {"$match": filtro},
+                    {
+                        "$group": {
+                            "_id": None,
+                            "rating_medio": {"$avg": "$rating"},
+                            "n_reviews": {"$sum": 1},
+                        }
+                    },
+                    {"$set": {"rating_medio": {"$round": ["$rating_medio", 2]}}},
+                ],
+                session=sessao,
+            )
+        )
+        estatisticas = agregados[0] if agregados else {
+            "rating_medio": None,
+            "n_reviews": 0,
+        }
+        recentes = list(
+            self._database.reviews.find(
+                filtro,
+                {
+                    "_id": 0,
+                    "utilizador_nome": 1,
+                    "rating": 1,
+                    "comentario": 1,
+                    "criado_em": 1,
+                },
+                session=sessao,
+            )
+            .sort("criado_em", -1)
+            .limit(3)
+        )
+        resultado = {
+            "rating_medio": estatisticas["rating_medio"],
+            "n_reviews": estatisticas["n_reviews"],
+            "reviews_recentes": recentes,
+        }
+        atualizacao = getattr(self._database, colecao_alvo).update_one(
+            {"_id": alvo_id},
+            {"$set": resultado},
+            session=sessao,
+        )
+        if atualizacao.matched_count == 0:
+            raise LookupError(f"Alvo não encontrado: {alvo_tipo} {alvo_id}")
+        return resultado
+
+    def reviews_do_utilizador(
+        self,
+        utilizador_id: int,
+        rating_min: int = 4,
+    ) -> list[dict[str, Any]]:
+        documentos = self._database.reviews.find(
+            {
+                "utilizador_id": utilizador_id,
+                "alvo_tipo": "POI",
+                "rating": {"$gte": rating_min},
+            }
+        )
         return [self._document(documento) for documento in documentos]

@@ -1,4 +1,5 @@
 import os
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -7,14 +8,20 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from psycopg import Error as PostgresError
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
+from starlette.middleware.sessions import SessionMiddleware
 
+from app.dependencies import get_mongo_mediator
 from app.mediators import MongoMediator
+from app.users import router as users_router
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 load_dotenv(PROJECT_ROOT / "mongo" / "atlas-credentials.env")
+load_dotenv(PROJECT_ROOT / ".env")
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -30,21 +37,34 @@ async def lifespan(application: FastAPI):
 
 
 app = FastAPI(title="Smart Tourism", lifespan=lifespan)
-
-
-def get_mongo_mediator(request: Request) -> MongoMediator:
-    client = request.app.state.mongo_client
-    if client is None:
-        raise HTTPException(status_code=503, detail="MONGODB_URI não está configurada.")
-    database_name = os.getenv("MONGODB_DATABASE", "smart_tourism")
-    return MongoMediator(client[database_name])
+secret = os.getenv("SESSION_SECRET")
+if secret:
+    if len(secret) < 32:
+        raise RuntimeError("SESSION_SECRET deve ter pelo menos 32 caracteres.")
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=secret,
+        same_site="lax",
+        https_only=os.getenv("SESSION_HTTPS_ONLY", "false").lower() == "true",
+    )
+app.include_router(users_router)
 
 
 @app.exception_handler(PyMongoError)
 async def handle_mongo_error(request: Request, error: PyMongoError) -> JSONResponse:
+    logger.error("Erro de comunicação com o MongoDB: %s", type(error).__name__)
     return JSONResponse(
         status_code=503,
         content={"detail": "Não foi possível comunicar com o MongoDB."},
+    )
+
+
+@app.exception_handler(PostgresError)
+async def handle_postgres_error(request: Request, error: PostgresError) -> JSONResponse:
+    logger.error("Erro de comunicação com o PostgreSQL: %s", type(error).__name__)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Não foi possível comunicar com o PostgreSQL."},
     )
 
 
@@ -84,7 +104,12 @@ def pois(
     limite: int = Query(default=50, ge=1, le=100),
     mediator: MongoMediator = Depends(get_mongo_mediator),
 ) -> list[dict]:
-    return mediator.obter_pois(destino_id, None, tipo, termo, limite)
+    return mediator.obter_pois(
+        destino_id=destino_id,
+        tipo=tipo,
+        termo=termo,
+        limite=limite,
+    )
 
 
 @app.get("/api/pois/{poi_id}")

@@ -14,16 +14,15 @@ const reviewCount = document.querySelector("#review-count");
 const mapFrame = document.querySelector("#map-frame");
 const mapLink = document.querySelector("#map-link");
 let selectedPoiId = "";
+let selectedPoi = null;
+let currentUser = null;
+let favoriteIds = new Set();
+let favoritesAvailable = false;
 let mode = "destination";
 let poisById = new Map();
 
-async function getJson(path) {
-  const response = await fetch(path);
-  const payload = await response.json();
-  if (response.ok === false) {
-    throw new Error(payload.detail || "O pedido não foi concluído.");
-  }
-  return payload;
+function accountFeedback(message) {
+  document.querySelector("#account-feedback").textContent = message;
 }
 
 function setStatus(online, message) {
@@ -84,6 +83,9 @@ function renderPois(pois) {
   poiList.replaceChildren(...pois.map(makePoiRow));
   resultCount.textContent = String(pois.length);
   if (pois.length === 0) {
+    selectedPoiId = "";
+    selectedPoi = null;
+    updateAccountActions();
     setFeedback("Não encontrámos resultados. Experimenta alterar os filtros ou o raio.");
     detail.innerHTML = "<p class=\"eyebrow\">DETALHE</p><h2>Sem resultados</h2><p class=\"muted\">Ajusta a pesquisa para explorar outros lugares.</p>";
     reviewList.replaceChildren();
@@ -159,6 +161,8 @@ function renderReviews(reviews) {
 
 async function selectPoi(poiId) {
   selectedPoiId = poiId;
+  selectedPoi = null;
+  updateAccountActions();
   for (const row of poiList.querySelectorAll(".poi-row")) {
     row.classList.toggle("is-selected", row.dataset.poiId === poiId);
   }
@@ -167,6 +171,9 @@ async function selectPoi(poiId) {
       getJson(`/api/pois/${encodeURIComponent(poiId)}`),
       getJson(`/api/reviews?alvo_tipo=POI&alvo_id=${encodeURIComponent(poiId)}`),
     ]);
+    if (selectedPoiId !== poiId) return;
+    selectedPoi = poi;
+    updateAccountActions();
     const heading = document.createElement("h2");
     heading.textContent = poi.nome;
     const description = document.createElement("p");
@@ -189,6 +196,211 @@ async function selectPoi(poiId) {
     setFeedback(error.message);
   }
 }
+
+function updateAccountActions() {
+  const favoriteButton = document.querySelector("#favorite-button");
+  favoriteButton.hidden = !currentUser || !selectedPoi;
+  if (!favoriteButton.hidden) {
+    const isFavorite = favoriteIds.has(selectedPoi.id);
+    const label = favoritesAvailable
+      ? (isFavorite ? "Remover lugar dos favoritos" : "Guardar lugar nos favoritos")
+      : "Favoritos indisponíveis";
+    favoriteButton.disabled = !favoritesAvailable;
+    favoriteButton.setAttribute("aria-pressed", String(isFavorite));
+    favoriteButton.setAttribute("aria-label", label);
+    favoriteButton.title = label;
+  }
+  document.querySelector("#review-form").hidden = !currentUser || !selectedPoi;
+}
+
+function renderPreferences(all, selected) {
+  const selectedById = new Map(selected.map((item) => [item.preferencia_id, item.peso]));
+  const rows = all.map((item) => {
+    const label = document.createElement("label");
+    label.className = "preference-row";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.value = String(item.preferencia_id);
+    checkbox.checked = selectedById.has(item.preferencia_id);
+    const title = document.createElement("span");
+    title.textContent = item.nome;
+    const weight = document.createElement("select");
+    weight.setAttribute("aria-label", `Peso de ${item.nome}`);
+    for (let i = 1; i <= 5; i += 1) addOption(weight, String(i), String(i));
+    weight.value = String(selectedById.get(item.preferencia_id) || 3);
+    label.append(checkbox, title, weight);
+    return label;
+  });
+  document.querySelector("#preferences-list").replaceChildren(...rows);
+}
+
+function renderFavorites(favorites) {
+  favoriteIds = new Set(favorites.map((item) => item.poi_id));
+  const rows = favorites.map((item) => {
+    const row = document.createElement("div");
+    row.className = "favorite-row";
+    const name = document.createElement("span");
+    name.textContent = item.nome || `${item.poi_id} (lugar indisponível)`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remover";
+    remove.addEventListener("click", async () => {
+      try {
+        await getJson(`/api/me/favorite-pois/${encodeURIComponent(item.poi_id)}`, { method: "DELETE" });
+      } catch (error) {
+        accountFeedback(error.message);
+        return;
+      }
+      try {
+        await refreshAccount();
+        accountFeedback("Favorito removido.");
+      } catch (error) {
+        accountFeedback(`Favorito removido, mas não foi possível atualizar o perfil: ${error.message}`);
+      }
+    });
+    row.append(name, remove);
+    return row;
+  });
+  const list = document.querySelector("#favorites-list");
+  list.replaceChildren(...rows);
+  if (!rows.length) list.textContent = "Ainda não tens lugares favoritos.";
+  updateAccountActions();
+}
+
+function renderActivity(activity) {
+  const rows = activity.map((item) => {
+    const row = document.createElement("p");
+    row.className = "muted";
+    row.textContent = `${item.tipo} · ${item.alvo_id || item.termo_pesquisa || ""} · ${new Date(item.criado_em).toLocaleString("pt-PT")}`;
+    return row;
+  });
+  const list = document.querySelector("#activity-list");
+  list.replaceChildren(...rows);
+  if (!rows.length) list.textContent = "Ainda não tens atividade registada.";
+}
+
+async function refreshAccount() {
+  try {
+    const [all, selected, favorites, activity] = await Promise.all([
+      getJson("/api/preferences"),
+      getJson("/api/me/preferences"),
+      getJson("/api/me/favorite-pois"),
+      getJson("/api/me/activity"),
+    ]);
+    favoritesAvailable = true;
+    renderPreferences(all, selected);
+    renderFavorites(favorites);
+    renderActivity(activity);
+    document.querySelector("#favorite-feedback").textContent = "";
+  } catch (error) {
+    favoritesAvailable = false;
+    document.querySelector("#favorite-feedback").textContent = `Não foi possível carregar os favoritos: ${error.message}`;
+    updateAccountActions();
+    throw error;
+  }
+}
+
+async function loadAccount() {
+  const accountLink = document.querySelector("#account-link");
+  try {
+    currentUser = await getJson("/api/me");
+    document.querySelector("#account").hidden = false;
+    document.querySelector("#account-user").hidden = false;
+    accountLink.href = "#account";
+    accountLink.textContent = "Perfil";
+    document.querySelector("#account-name").textContent = `Olá, ${currentUser.nome}`;
+    await refreshAccount();
+  } catch (error) {
+    if (error.status === 401) {
+      currentUser = null;
+      favoriteIds.clear();
+      favoritesAvailable = false;
+      document.querySelector("#account").hidden = true;
+      document.querySelector("#account-user").hidden = true;
+      accountLink.href = "/login.html";
+      accountLink.textContent = "Entrar / Registar";
+    } else {
+      accountFeedback(error.message);
+    }
+  }
+  updateAccountActions();
+}
+
+document.querySelector("#account-link").addEventListener("click", () => {
+  if (currentUser) document.querySelector("#account").open = true;
+});
+
+document.querySelector("#logout-button").addEventListener("click", async () => {
+  try {
+    await getJson("/api/auth/logout", { method: "POST" });
+    accountFeedback("Sessão terminada.");
+    await loadAccount();
+  } catch (error) {
+    accountFeedback(error.message);
+  }
+});
+
+document.querySelector("#preferences-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const rows = [...document.querySelectorAll("#preferences-list .preference-row")];
+  const preferencias = rows.filter((row) => row.querySelector("input").checked).map((row) => ({
+    preferencia_id: Number(row.querySelector("input").value),
+    peso: Number(row.querySelector("select").value),
+  }));
+  try {
+    await sendJson("/api/me/preferences", "PUT", { preferencias });
+    accountFeedback("Preferências guardadas.");
+  } catch (error) {
+    accountFeedback(error.message);
+  }
+});
+
+document.querySelector("#favorite-button").addEventListener("click", async () => {
+  if (!selectedPoi || !favoritesAvailable) return;
+  const poiId = selectedPoi.id;
+  const method = favoriteIds.has(poiId) ? "DELETE" : "PUT";
+  const favoriteFeedback = document.querySelector("#favorite-feedback");
+  favoritesAvailable = false;
+  updateAccountActions();
+  try {
+    await getJson(`/api/me/favorite-pois/${encodeURIComponent(poiId)}`, { method });
+  } catch (error) {
+    favoritesAvailable = true;
+    updateAccountActions();
+    favoriteFeedback.textContent = error.message;
+    return;
+  }
+  try {
+    await refreshAccount();
+    favoriteFeedback.textContent = method === "PUT" ? "Lugar guardado nos favoritos." : "Favorito removido.";
+  } catch (error) {
+    favoriteFeedback.textContent = `Operação guardada, mas não foi possível atualizar o perfil: ${error.message}`;
+  }
+});
+
+document.querySelector("#review-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedPoiId) return;
+  const form = event.currentTarget;
+  const poiId = selectedPoiId;
+  const values = new FormData(form);
+  const feedback = document.querySelector("#review-feedback");
+  try {
+    await sendJson(`/api/me/reviews/POI/${encodeURIComponent(poiId)}`, "POST", {
+      rating: Number(values.get("rating")), comentario: values.get("comentario"),
+    });
+    form.reset();
+    feedback.textContent = "Review guardada.";
+  } catch (error) {
+    feedback.textContent = error.message;
+    return;
+  }
+  try {
+    await Promise.all([selectedPoiId === poiId ? selectPoi(poiId) : Promise.resolve(), refreshAccount()]);
+  } catch (error) {
+    feedback.textContent = `Review guardada, mas não foi possível atualizar o perfil: ${error.message}`;
+  }
+});
 
 function setMode(nextMode) {
   mode = nextMode;
@@ -234,6 +446,7 @@ async function start() {
     setStatus(false, "MongoDB indisponível");
     setFeedback(error.message);
   }
+  await loadAccount();
 }
 
 start();

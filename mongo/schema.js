@@ -103,8 +103,8 @@ turismo.pois.createIndex({ rating_medio: -1 }, { name: "idx_pois_rating" });
 turismo.destinos.createIndex({ centro: "2dsphere" }, { name: "idx_destinos_centro" });
 turismo.destinos.createIndex({ nome: 1 }, { unique: true, name: "uq_destinos_nome" });
 turismo.reviews.createIndex(
-  { utilizador_id: 1, alvo_tipo: 1, alvo_id: 1 },
-  { unique: true, name: "uq_reviews_utilizador_alvo" },
+  { utilizador_id: 1, alvo_tipo: 1, alvo_id: 1, criado_em: -1 },
+  { name: "idx_reviews_utilizador_alvo" },
 );
 turismo.reviews.createIndex(
   { alvo_tipo: 1, alvo_id: 1, criado_em: -1 },

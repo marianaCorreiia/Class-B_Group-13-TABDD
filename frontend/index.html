@@ -5,12 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#174b3a">
   <title>Rota | Explorar Portugal</title>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=2">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Rota, início"><span class="brand-mark">R</span><span>rota<span class="brand-period">.</span></span></a>
-    <span class="topbar-note">GUIA LOCAL <span class="status-dot" id="api-status-dot"></span><span id="api-status">A ligar</span></span>
+    <div class="topbar-actions">
+      <span class="topbar-note">GUIA LOCAL <span class="status-dot" id="api-status-dot"></span><span id="api-status">A ligar</span></span>
+      <a class="account-link" id="account-link" href="/login.html">Entrar / Registar</a>
+    </div>
   </header>
 
   <main>
@@ -19,6 +22,23 @@
       <h1 id="page-title">O próximo lugar<br><em>fica por descobrir.</em></h1>
       <p class="intro-copy">Explora espaços, histórias e sabores perto de ti.</p>
     </section>
+
+    <p class="feedback" id="account-feedback" role="status" aria-live="polite"></p>
+    <details class="account" id="account" hidden>
+      <summary>Conta e perfil</summary>
+      <div id="account-user" hidden>
+        <div class="account-heading"><h3 id="account-name"></h3><button class="search-button" id="logout-button" type="button">Sair</button></div>
+        <form id="preferences-form">
+          <h3>Preferências</h3>
+          <div id="preferences-list" class="preferences-list"></div>
+          <button class="search-button" type="submit">Guardar preferências</button>
+        </form>
+        <h3>Lugares favoritos</h3>
+        <div id="favorites-list"></div>
+        <h3>Atividade recente</h3>
+        <div id="activity-list"></div>
+      </div>
+    </details>
 
     <section class="explorer" aria-label="Explorar pontos de interesse">
       <div class="explorer-controls">
@@ -96,9 +116,24 @@
             <h2>Escolhe um lugar</h2>
             <p class="muted">Seleciona um ponto da lista para ver a descrição, localização e reviews.</p>
           </div>
+          <div class="detail-actions">
+            <button class="favorite-button" id="favorite-button" type="button" aria-label="Guardar lugar nos favoritos" aria-pressed="false" title="Guardar lugar nos favoritos" hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21s-8-4.8-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.2-8 11-8 11Z"></path></svg>
+            </button>
+            <p class="feedback" id="favorite-feedback" role="status" aria-live="polite"></p>
+          </div>
           <section class="reviews-section" aria-labelledby="reviews-title">
             <div class="reviews-heading"><h3 id="reviews-title">Reviews</h3><span id="review-count">0</span></div>
             <div id="review-list" class="review-list"><p class="muted">Seleciona um POI para consultar as reviews.</p></div>
+            <form id="review-form" class="account-form" hidden>
+              <h3>Escrever review</h3>
+              <label class="field">Nota
+                <select name="rating"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select>
+              </label>
+              <label class="field">Comentário<textarea name="comentario" maxlength="2000"></textarea></label>
+              <button class="search-button" type="submit">Guardar review</button>
+            </form>
+            <p class="feedback" id="review-feedback" role="status" aria-live="polite"></p>
           </section>
         </aside>
       </div>
@@ -106,6 +141,7 @@
   </main>
 
   <footer><span>ROTA · SMART TOURISM</span><span>Dados servidos pelo MongoDB</span></footer>
-  <script src="/app.js" defer></script>
+  <script src="/api.js" defer></script>
+  <script src="/app.js?v=3" defer></script>
 </body>
 </html>

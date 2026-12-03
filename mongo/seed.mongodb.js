@@ -77,23 +77,25 @@ db.pois.updateOne(
 
 db.reviews.updateOne(
   { utilizador_id: 1001, alvo_tipo: 'POI', alvo_id: 'poi_clerigos' },
-  { $set: {
+  { $setOnInsert: {
     utilizador_nome: 'Inês',
     rating: 5,
     comentario: 'A vista compensa a subida. Vale a pena ir com tempo.',
     atualizado_em: new Date('2026-10-12T10:00:00Z'),
-  }, $setOnInsert: { criado_em: new Date('2026-10-12T10:00:00Z') } },
+    criado_em: new Date('2026-10-12T10:00:00Z'),
+  } },
   { upsert: true },
 );
 
 db.reviews.updateOne(
   { utilizador_id: 1002, alvo_tipo: 'POI', alvo_id: 'poi_bolhao' },
-  { $set: {
+  { $setOnInsert: {
     utilizador_nome: 'Miguel',
     rating: 4,
     comentario: 'Bom sítio para provar produtos locais e observar o movimento da cidade.',
     atualizado_em: new Date('2026-10-18T12:30:00Z'),
-  }, $setOnInsert: { criado_em: new Date('2026-10-18T12:30:00Z') } },
+    criado_em: new Date('2026-10-18T12:30:00Z'),
+  } },
   { upsert: true },
 );
 
