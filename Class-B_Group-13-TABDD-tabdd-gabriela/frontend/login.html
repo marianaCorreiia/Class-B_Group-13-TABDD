@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174b3a">
+  <title>Rota | Entrar</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Rota, início"><span class="brand-mark">R</span><span>rota<span class="brand-period">.</span></span></a>
+    <a class="account-link" href="/">Voltar a explorar</a>
+  </header>
+  <main class="auth-main">
+    <section class="intro">
+      <p class="eyebrow">A TUA CONTA</p>
+      <h1>Entra e <em>descobre.</em></h1>
+      <p class="intro-copy">Guarda os teus destinos favoritos e partilha as tuas experiências.</p>
+    </section>
+    <p class="feedback" id="auth-feedback" role="status" aria-live="polite"></p>
+    <section class="account auth-card" aria-labelledby="login-title">
+      <h2 id="login-title">Entrar</h2>
+      <form id="login-form" class="account-form">
+        <label class="field">E-mail<input name="email" type="email" autocomplete="email" required maxlength="255"></label>
+        <label class="field">Palavra-passe<input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+        <button class="search-button" type="submit">Entrar</button>
+      </form>
+      <p class="muted">Ainda não tens conta? <a class="account-link" href="/register.html">Criar conta</a></p>
+    </section>
+  </main>
+  <script src="/api.js" defer></script>
+  <script src="/login.js" defer></script>
+</body>
+</html>
