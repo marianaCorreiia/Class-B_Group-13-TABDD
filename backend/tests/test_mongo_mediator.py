@@ -4,6 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from bson import ObjectId
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.mediators.mongo_mediator import MongoMediator
@@ -139,6 +141,29 @@ class MongoMediatorTests(unittest.TestCase):
         self.database.pois.find_one.return_value = None
         self.assertIsNone(self.mediator.criar_review(42, "Ana", "POI", "ausente", 5, "Teste"))
         self.database.reviews.insert_one.assert_not_called()
+
+    def test_eliminar_review_verifica_autor_e_recalcula(self) -> None:
+        review_id = ObjectId()
+        self.database.reviews.find_one_and_delete.return_value = {
+            "_id": review_id, "alvo_tipo": "POI", "alvo_id": "poi_1",
+        }
+        self.database.pois.find_one.return_value = {"_id": "poi_1"}
+        self.assertTrue(self.mediator.eliminar_review(str(review_id), 42))
+        self.database.reviews.find_one_and_delete.assert_called_once_with(
+            {"_id": review_id, "utilizador_id": 42}, session=self.session,
+        )
+        self.assertIs(self.database.pois.update_one.call_args.kwargs["session"], self.session)
+
+    def test_eliminar_review_inexistente_ou_alvo_removido(self) -> None:
+        self.database.reviews.find_one_and_delete.return_value = None
+        self.assertFalse(self.mediator.eliminar_review("review_1", 42))
+        self.database.reviews.aggregate.assert_not_called()
+        self.database.reviews.find_one_and_delete.return_value = {
+            "_id": "review_1", "alvo_tipo": "POI", "alvo_id": "poi_missing",
+        }
+        self.database.pois.find_one.return_value = None
+        self.assertTrue(self.mediator.eliminar_review("review_1", 42))
+        self.database.reviews.aggregate.assert_not_called()
 
     def test_recalcular_rating_atualiza_agregado_e_subset(self) -> None:
         self.database.reviews.aggregate.return_value = [

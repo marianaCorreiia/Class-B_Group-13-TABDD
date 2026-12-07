@@ -53,10 +53,22 @@ const validadores = {
         preco_nivel: { bsonType: ["int", "long"], minimum: 0, maximum: 4 },
         atributos: { bsonType: "array" },
         imagens: { bsonType: "array", items: { bsonType: "string" } },
+        capa_url: { bsonType: "string" },
         rating_medio: { bsonType: ["double", "int", "long", "decimal", "null"], minimum: 1, maximum: 5 },
         n_reviews: { bsonType: ["int", "long"], minimum: 0 },
         reviews_recentes: { bsonType: "array" },
         atualizado_em: { bsonType: "date" },
+      },
+    },
+  },
+  poi_capas: {
+    $jsonSchema: {
+      bsonType: "object",
+      required: ["_id", "dados", "content_type"],
+      properties: {
+        _id: { bsonType: "string" },
+        dados: { bsonType: "binData" },
+        content_type: { enum: ["image/jpeg"] },
       },
     },
   },

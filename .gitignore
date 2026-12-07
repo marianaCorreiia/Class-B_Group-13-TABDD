@@ -3,3 +3,4 @@ __pycache__/
 *.py[cod]
 .env
 mongo/atlas-credentials.env
+.smart-tourism-local.env

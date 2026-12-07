@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: tourism
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: smart_tourism
+    ports:
+      - "127.0.0.1::5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgresql/create_tables.sql:/docker-entrypoint-initdb.d/10-tables.sql:ro
+      - ./postgresql/insert_initial_data.sql:/docker-entrypoint-initdb.d/20-data.sql:ro
+      - ./postgresql/create_indexes.sql:/docker-entrypoint-initdb.d/30-indexes.sql:ro
+      - ./postgresql/create_favorito_poi.sql:/docker-entrypoint-initdb.d/40-favorites.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "psql -U tourism -d smart_tourism -Atqc \"SELECT to_regclass('public.favorito_poi') IS NOT NULL AND EXISTS (SELECT 1 FROM tipo_utilizador WHERE nome = 'Turista')\" | grep -qx t"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  mongo:
+    image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: tourism
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?}
+      MONGO_REPLICA_KEY: ${MONGO_REPLICA_KEY:?}
+    entrypoint: ["/bin/sh", "/opt/tourism/mongo-entrypoint.sh"]
+    ports:
+      - "127.0.0.1::27017"
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+      - ./local/mongo-entrypoint.sh:/opt/tourism/mongo-entrypoint.sh:ro
+      - ./mongo/schema.js:/opt/tourism/schema.js:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --host 127.0.0.1 --username tourism --password \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  qdrant:
+    image: qdrant/qdrant:v1.14.1
+    ports:
+      - "127.0.0.1::6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+volumes:
+  postgres_data:
+  mongo_data:
+  mongo_config:
+  qdrant_data:

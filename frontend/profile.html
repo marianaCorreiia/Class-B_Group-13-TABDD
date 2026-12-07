@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174b3a">
+  <title>Rota | O meu perfil</title>
+  <link rel="stylesheet" href="/styles.css?v=7">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Rota, início"><span class="brand-mark">R</span><span>rota<span class="brand-period">.</span></span></a>
+    <a class="account-link" href="/">Voltar a explorar</a>
+  </header>
+  <main class="profile-main">
+    <section class="intro">
+      <p class="eyebrow">A TUA CONTA</p>
+      <h1>O meu <em>perfil.</em></h1>
+      <p class="intro-copy">Os teus lugares, reviews e atividade num só sítio.</p>
+    </section>
+    <p class="feedback" id="profile-feedback" role="status" aria-live="polite"></p>
+    <p id="profile-login" hidden>Para veres o teu perfil, <a class="account-link" href="/login.html">inicia sessão</a>.</p>
+    <div id="profile-content" hidden>
+      <section class="account admin-card" id="admin-link" aria-labelledby="admin-title" hidden>
+        <div>
+          <p class="eyebrow">ADMINISTRAÇÃO</p>
+          <h2 id="admin-title">Gestão de destinos e lugares</h2>
+          <p>Adiciona ou remove destinos e pontos de interesse da plataforma.</p>
+        </div>
+        <a class="admin-action" href="/admin.html">Gerir destinos e lugares →</a>
+      </section>
+      <section class="account profile-card" aria-labelledby="account-title">
+        <div class="account-heading"><h2 id="account-title">Dados da conta</h2><button class="search-button" id="logout-button" type="button">Sair</button></div>
+        <dl class="profile-details">
+          <div><dt>Nome</dt><dd id="profile-name"></dd></div>
+          <div><dt>E-mail</dt><dd id="profile-email"></dd></div>
+          <div><dt>País de origem</dt><dd id="profile-country"></dd></div>
+          <div><dt>Conta criada em</dt><dd id="profile-created"></dd></div>
+        </dl>
+        <details>
+          <summary>Editar dados</summary>
+          <form id="profile-form" class="account-form">
+            <label class="field">Nome<input name="nome" required maxlength="100" autocomplete="name"></label>
+            <label class="field">E-mail<input name="email" type="email" required maxlength="255" autocomplete="email"></label>
+            <label class="field">País de origem (código de 2 letras, opcional)<input name="pais_origem" pattern="[A-Z]{2}" maxlength="2" placeholder="PT"></label>
+            <button class="search-button" type="submit">Guardar dados</button>
+          </form>
+        </details>
+      </section>
+      <section class="account profile-card" aria-labelledby="preferences-title">
+        <h2 id="preferences-title">As minhas preferências</h2>
+        <p class="muted">Escolhe a importância de cada interesse para as recomendações.</p>
+        <p id="preferences-feedback" class="feedback" role="status">A carregar...</p>
+        <form id="preferences-form" class="account-form" hidden>
+          <div id="preferences-list"></div>
+          <button class="search-button" type="submit">Guardar preferências</button>
+        </form>
+      </section>
+      <section class="account profile-card" aria-labelledby="destinations-title">
+        <h2 id="destinations-title">Destinos favoritos e reviews</h2>
+        <p id="destination-feedback" class="feedback" role="status">A carregar...</p>
+        <div id="destination-content" hidden>
+          <p id="favorite-destinations" class="muted"></p>
+          <label class="field">Destino<select id="profile-destination"></select></label>
+          <button class="review-delete" id="destination-favorite" type="button" disabled>Favoritos</button>
+          <h3>Reviews do destino</h3>
+          <div id="destination-reviews" class="review-list" aria-live="polite"></div>
+          <form id="destination-review-form" class="account-form">
+            <label class="field">Nota<select name="rating"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
+            <label class="field">Comentário<textarea name="comentario" maxlength="2000"></textarea></label>
+            <button class="search-button" type="submit">Guardar review do destino</button>
+          </form>
+        </div>
+      </section>
+      <div class="profile-grid">
+        <section class="account profile-card" aria-labelledby="favorites-title">
+          <h2 id="favorites-title">Lugares favoritos</h2>
+          <div id="favorites-list" aria-live="polite">A carregar...</div>
+        </section>
+        <section class="account profile-card" aria-labelledby="my-reviews-title">
+          <h2 id="my-reviews-title">As minhas reviews</h2>
+          <div id="my-reviews-list" aria-live="polite">A carregar...</div>
+        </section>
+      </div>
+      <section class="account profile-card" aria-labelledby="activity-title">
+        <h2 id="activity-title">Atividade recente</h2>
+        <div id="activity-list" aria-live="polite">A carregar...</div>
+      </section>
+    </div>
+  </main>
+  <script src="/api.js" defer></script>
+  <script src="/profile.js?v=3" defer></script>
+</body>
+</html>

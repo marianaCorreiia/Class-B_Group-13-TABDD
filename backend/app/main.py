@@ -6,16 +6,21 @@ from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from psycopg import Error as PostgresError
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
+from qdrant_client import QdrantClient
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.dependencies import get_mongo_mediator
 from app.mediators import MongoMediator
 from app.users import router as users_router
+from app.admin import router as admin_router
+from app.semantic import router as semantic_router
+from app.mediators.qdrant_mediator import QdrantMediator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
@@ -28,12 +33,19 @@ logger = logging.getLogger(__name__)
 async def lifespan(application: FastAPI):
     uri = os.getenv("MONGODB_URI")
     application.state.mongo_client = MongoClient(uri) if uri else None
+    qdrant_url = os.getenv("QDRANT_URL")
+    qdrant_client = QdrantClient(
+        url=qdrant_url, api_key=os.getenv("QDRANT_API_KEY") or None, timeout=10, check_compatibility=False,
+    ) if qdrant_url else None
+    application.state.qdrant = QdrantMediator(qdrant_client) if qdrant_client else None
     try:
         yield
     finally:
         client = application.state.mongo_client
         if client is not None:
             client.close()
+        if qdrant_client is not None:
+            qdrant_client.close()
 
 
 app = FastAPI(title="Smart Tourism", lifespan=lifespan)
@@ -48,6 +60,15 @@ if secret:
         https_only=os.getenv("SESSION_HTTPS_ONLY", "false").lower() == "true",
     )
 app.include_router(users_router)
+app.include_router(admin_router)
+app.include_router(semantic_router)
+
+
+@app.exception_handler(ResponseHandlingException)
+@app.exception_handler(UnexpectedResponse)
+async def handle_qdrant_error(request: Request, error: Exception) -> JSONResponse:
+    logger.error("Erro de comunicação com o Qdrant: %s", type(error).__name__)
+    return JSONResponse(status_code=503, content={"detail": "Qdrant indisponível ou coleção não criada."})
 
 
 @app.exception_handler(PyMongoError)
@@ -121,6 +142,17 @@ def poi(
     if resultado is None:
         raise HTTPException(status_code=404, detail="POI não encontrado.")
     return resultado
+
+
+@app.get("/api/pois/{poi_id}/cover")
+def capa_poi(poi_id: str, mediator: MongoMediator = Depends(get_mongo_mediator)) -> Response:
+    capa = mediator.obter_capa_poi(poi_id)
+    if capa is None:
+        raise HTTPException(status_code=404, detail="Capa não encontrada.")
+    return Response(
+        content=bytes(capa["dados"]), media_type=capa["content_type"],
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.get("/api/reviews")

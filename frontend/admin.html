@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174b3a">
+  <title>Rota | Administração</title>
+  <link rel="stylesheet" href="/styles.css?v=9">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Rota, início"><span class="brand-mark">R</span><span>rota<span class="brand-period">.</span></span></a>
+    <a class="account-link" href="/profile.html">Voltar ao perfil</a>
+  </header>
+  <main class="profile-main">
+    <section class="intro">
+      <p class="eyebrow">ADMINISTRAÇÃO</p>
+      <h1>Gerir <em>destinos e lugares.</em></h1>
+      <p class="intro-copy">Adiciona destinos e pontos de interesse. Ao eliminar um lugar, os seus dados associados são apagados.</p>
+    </section>
+    <p class="feedback" id="admin-feedback" role="status" aria-live="polite"></p>
+    <p id="admin-login" hidden>Para aceder, <a class="account-link" href="/login.html">inicia sessão</a> como administrador.</p>
+    <div id="admin-content" hidden>
+      <section class="account profile-card">
+        <h2>Adicionar destino</h2>
+        <form id="destination-admin-form" class="account-form">
+          <label class="field">Nome<input name="nome" required maxlength="100"></label>
+          <label class="field">País<input name="pais" required maxlength="100"></label>
+          <label class="field">Região<input name="regiao" maxlength="100"></label>
+          <label class="field">Descrição<textarea name="descricao" maxlength="2000"></textarea></label>
+          <label class="field">Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required></label>
+          <label class="field">Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required></label>
+          <button class="search-button" type="submit">Adicionar destino</button>
+        </form>
+      </section>
+      <section class="account profile-card">
+        <h2>Destinos existentes</h2>
+        <div id="admin-destinations" aria-live="polite">A carregar...</div>
+      </section>
+      <section class="account profile-card">
+        <h2>Adicionar ponto de interesse</h2>
+        <form id="poi-admin-form" class="account-form">
+          <label class="field">Destino<select name="destino_id" id="poi-destination" required></select></label>
+          <label class="field">Nome<input name="nome" required maxlength="100"></label>
+          <label class="field">Tipo
+            <select name="tipo" required>
+              <option value="">Seleciona um tipo</option>
+              <option value="monumento">Monumento</option>
+              <option value="livraria">Livraria</option>
+              <option value="mercado">Mercado</option>
+              <option value="museu">Museu</option>
+              <option value="restaurante">Restaurante</option>
+              <option value="jardim">Jardim</option>
+              <option value="parque">Parque</option>
+              <option value="sala de concertos">Sala de concertos</option>
+              <option value="café">Café</option>
+            </select>
+          </label>
+          <label class="field">Descrição<textarea name="descricao" maxlength="2000"></textarea></label>
+          <label class="field">Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required></label>
+          <label class="field">Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required></label>
+          <label class="field">Imagem de capa (opcional)
+            <input name="capa" type="file" accept="image/jpeg,image/png,image/webp">
+            <span>JPG, PNG ou WebP até 2 MB e 16 megapíxeis.</span>
+          </label>
+          <button class="search-button" type="submit">Adicionar lugar</button>
+        </form>
+      </section>
+      <section class="account profile-card">
+        <h2>Pontos de interesse existentes</h2>
+        <div id="admin-pois" aria-live="polite">A carregar...</div>
+      </section>
+    </div>
+  </main>
+  <script src="/api.js" defer></script>
+  <script src="/admin.js?v=6" defer></script>
+</body>
+</html>

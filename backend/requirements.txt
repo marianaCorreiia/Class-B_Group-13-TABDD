@@ -7,3 +7,6 @@ argon2-cffi>=23.1,<26.0
 itsdangerous>=2.2,<3.0
 email-validator>=2.0,<3.0
 httpx>=0.27,<1.0
+Pillow>=12.0,<13.0
+qdrant-client>=1.14,<1.16
+sentence-transformers>=3.0,<6.0

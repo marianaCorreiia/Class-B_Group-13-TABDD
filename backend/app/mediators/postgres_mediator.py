@@ -1,4 +1,5 @@
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, ContextManager, Iterator
 
 from psycopg import Connection, Error
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
@@ -56,11 +57,53 @@ class PostgresMediator:
     def obter_utilizador(self, utilizador_id: int) -> dict[str, Any] | None:
         with self._connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
-                """SELECT utilizador_id, nome, email, pais_origem, criado_em
-                   FROM utilizador WHERE utilizador_id = %s""",
+                """SELECT u.utilizador_id, u.nome, u.email, u.pais_origem, u.criado_em,
+                          t.nome AS tipo_utilizador
+                   FROM utilizador u JOIN tipo_utilizador t USING (tipo_utilizador_id)
+                   WHERE u.utilizador_id = %s""",
                 (utilizador_id,),
             )
             return cursor.fetchone()
+
+    def atualizar_perfil(
+        self, utilizador_id: int, nome: str, email: str, pais_origem: str | None,
+    ) -> dict[str, Any] | None:
+        try:
+            with self._connection.transaction(), self._connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    """UPDATE utilizador u SET nome = %s, email = %s, pais_origem = %s
+                       FROM tipo_utilizador t
+                       WHERE u.utilizador_id = %s AND t.tipo_utilizador_id = u.tipo_utilizador_id
+                       RETURNING u.utilizador_id, u.nome, u.email, u.pais_origem, u.criado_em,
+                                 t.nome AS tipo_utilizador""",
+                    (nome, email, pais_origem, utilizador_id),
+                )
+                return cursor.fetchone()
+        except UniqueViolation as error:
+            if error.diag.constraint_name not in ("uq_utilizador_email", "utilizador_email_key"):
+                raise
+            raise EmailExistenteError from error
+
+    @contextmanager
+    def bloquear_destino(self, destino_id: str) -> Iterator[None]:
+        with self._connection.transaction(), self._connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (destino_id,))
+            yield
+
+    def destino_tem_favoritos(self, destino_id: str) -> bool:
+        with self._connection.cursor() as cursor:
+            cursor.execute("SELECT EXISTS (SELECT 1 FROM favorito WHERE destino_id = %s)", (destino_id,))
+            return cursor.fetchone()[0]
+
+    def bloquear_poi(self, poi_id: str) -> ContextManager[None]:
+        return self.bloquear_destino(poi_id)
+
+    def remover_dados_poi(self, poi_id: str) -> None:
+        with self._connection.cursor() as cursor:
+            cursor.execute("DELETE FROM favorito_poi WHERE poi_id = %s", (poi_id,))
+            cursor.execute(
+                "DELETE FROM historico_atividade WHERE alvo_tipo = 'POI' AND alvo_id = %s", (poi_id,),
+            )
 
     def listar_preferencias(self) -> list[dict[str, Any]]:
         with self._connection.cursor(row_factory=dict_row) as cursor:
@@ -164,6 +207,13 @@ class PostgresMediator:
                 )
         except Error as error:
             raise HistoricoError from error
+
+    def registar_pesquisa(self, utilizador_id: int, termo: str) -> None:
+        with self._connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO historico_atividade (utilizador_id, tipo, termo_pesquisa) VALUES (%s, 'PESQUISA', %s)",
+                (utilizador_id, termo),
+            )
 
     def historico_recente(self, utilizador_id: int, limite: int) -> list[dict[str, Any]]:
         with self._connection.cursor(row_factory=dict_row) as cursor:

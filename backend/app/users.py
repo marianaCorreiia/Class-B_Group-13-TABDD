@@ -34,6 +34,12 @@ class Registo(Credenciais):
     pais_origem: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
 
 
+class DadosPerfil(BaseModel):
+    nome: str = Field(min_length=1, max_length=100)
+    email: EmailStr
+    pais_origem: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+
+
 class Preferencia(BaseModel):
     preferencia_id: int = Field(gt=0, le=32767)
     peso: int = Field(ge=1, le=5)
@@ -99,6 +105,26 @@ def logout(session: dict = Depends(get_session)) -> dict:
 @router.get("/me")
 def perfil(utilizador: dict = Depends(utilizador_atual)) -> dict:
     return utilizador
+
+
+@router.put("/me")
+def atualizar_perfil(
+    dados: DadosPerfil,
+    utilizador: dict = Depends(utilizador_atual),
+    postgres: PostgresMediator = Depends(get_postgres_mediator),
+) -> dict:
+    nome = dados.nome.strip()
+    if not nome:
+        raise HTTPException(status_code=422, detail="O nome não pode estar vazio.")
+    try:
+        atualizado = postgres.atualizar_perfil(
+            utilizador["utilizador_id"], nome, str(dados.email).lower(), dados.pais_origem,
+        )
+    except EmailExistenteError as error:
+        raise HTTPException(status_code=409, detail="E-mail já registado.") from error
+    if atualizado is None:
+        raise HTTPException(status_code=401, detail="Sessão inválida.")
+    return atualizado
 
 
 @router.get("/preferences")
@@ -202,6 +228,25 @@ def historico(
     postgres: PostgresMediator = Depends(get_postgres_mediator),
 ) -> list[dict]:
     return postgres.historico_recente(utilizador["utilizador_id"], limite)
+
+
+@router.get("/me/reviews")
+def reviews_do_perfil(
+    utilizador: dict = Depends(utilizador_atual),
+    mongo: MongoMediator = Depends(get_mongo_mediator),
+) -> list[dict]:
+    return mongo.reviews_do_perfil(utilizador["utilizador_id"])
+
+
+@router.delete("/me/reviews/{review_id}")
+def eliminar_review(
+    review_id: Id,
+    utilizador: dict = Depends(utilizador_atual),
+    mongo: MongoMediator = Depends(get_mongo_mediator),
+) -> dict:
+    if not mongo.eliminar_review(review_id, utilizador["utilizador_id"]):
+        raise HTTPException(status_code=404, detail="Review não encontrada.")
+    return {"detail": "Review eliminada."}
 
 
 @router.put("/me/reviews/{alvo_tipo}/{alvo_id}")

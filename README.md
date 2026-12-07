@@ -9,7 +9,7 @@ Propostas de modelação para a Parte I do projeto (PostgreSQL, MongoDB, Qdrant)
 | `tabdd/gabriela` | PoC de leitura com MongoDB: schema e índices, seed, `MongoMediator`, API FastAPI e interface web (secção 9) |
 | `analysis/mariana` | PostgreSQL em `postgresql/`: tabelas, dados iniciais, dados e testes de integridade, índices e queries (secção 2) |
 
-O backend implementa as integrações PostgreSQL–MongoDB para favoritos e reviews. Não há código de Qdrant; a pesquisa semântica, as recomendações e a avaliação experimental com dados representativos continuam por fazer.
+O backend integra PostgreSQL, MongoDB e Qdrant para favoritos, reviews, pesquisa semântica e recomendações. Uma primeira avaliação experimental com dados sintéticos e bases isoladas está no [relatório](RELATORIO.md).
 
 ## 1. Visão geral e fronteiras
 
@@ -42,7 +42,7 @@ flowchart TB
 |---|---|---|
 | PostgreSQL | Perfil, preferências, favoritos e histórico de atividade (dados relacionais e transacionais) | Integridade referencial, unicidade, transações ACID sobre os dados do utilizador |
 | MongoDB | Conteúdo turístico semi-estruturado e geográfico, e as reviews | Esquema flexível por tipo de POI, índice `2dsphere`, reviews lidas por alvo sem JOINs, leitura de um agregado numa só query |
-| Qdrant | Vetores dos POIs e destinos | Pesquisa por similaridade com índice HNSW persistido |
+| Qdrant | Vetores dos POIs | Pesquisa por similaridade persistida; HNSW é construído quando as condições de indexação são atingidas |
 
 Um **POI** (*Point of Interest*) é um local concreto que um turista pode visitar (museu, praia, restaurante, miradouro). Um **destino** é uma zona geral (Porto, Algarve) que contém vários POIs.
 
@@ -232,7 +232,7 @@ Medir com `EXPLAIN (ANALYZE, BUFFERS)` e comparar tempo, tipo de scan e *buffers
 
 ## 3. MongoDB (NoSQL)
 
-O script [mongo/schema.js](mongo/schema.js) cria as coleções `destinos`, `pois` e `reviews`, aplica validação JSON Schema e cria os índices desta secção. Executar com `mongosh < mongo/schema.js`. Em coleções existentes, atualiza os validadores sem apagar documentos; o índice único de `destinos.nome` exige que os nomes atuais não tenham duplicados.
+O script [mongo/schema.js](mongo/schema.js) cria as coleções `destinos`, `pois`, `poi_capas` e `reviews`, aplica validação JSON Schema e cria os índices desta secção. Executar com `mongosh < mongo/schema.js`. Em coleções existentes, atualiza os validadores sem apagar documentos; o índice único de `destinos.nome` exige que os nomes atuais não tenham duplicados.
 
 ```mermaid
 classDiagram
@@ -390,15 +390,16 @@ Medição de 2 de dezembro de 2026: MongoDB 8.0.39, duas reviews no total e uma 
 
 ```mermaid
 flowchart LR
-    M[(MongoDB<br/>pois)] --> T["Montar texto<br/>nome + tipo + categorias + descrição"]
-    T --> H{"texto_hash<br/>mudou?"}
+    M[(MongoDB<br/>pois)] --> T["Montar texto<br/>nome + tipo + destino + categorias + descrição"]
+    T --> H{"Ponto, texto ou modelo alterado?"}
     H -- sim --> E["Embedding<br/>MiniLM multilingue, 384 dim, normalizado"]
-    H -- não --> S[Ignorar]
+    H -- não --> P["Atualizar payload se necessário"]
     E --> U["Upsert no Qdrant<br/>id = uuid5(poi_id)"]
     U --> Q[(Qdrant<br/>coleção pois)]
+    P --> Q
 ```
 
-Propõe-se guardar `texto_hash` no payload para evitar recalcular o embedding quando o texto de entrada não mudou. O exemplo de geração abaixo é ilustrativo e ainda não implementa essa verificação nem a atualização dos restantes campos do payload.
+O script compara o hash do texto, o modelo e a versão do processo de embedding com o payload no Qdrant. Recalcula o vetor quando falta ou quando estes dados mudam; se apenas os dados de filtragem mudarem, atualiza o payload sem recalcular. Pontos antigos sem metadados são recalculados na primeira sincronização.
 
 ### 4.2 Estrutura da coleção
 
@@ -410,17 +411,11 @@ classDiagram
         poi_id : string "keyword, liga ao MongoDB"
         destino_id : string "keyword index"
         tipo : string "keyword index"
-        categorias : string[] "keyword index"
-        localizacao : geo "lat, lon, geo index"
-        rating_medio : float "float index"
-        idioma : string
-        texto_hash : string "para reindexação incremental"
-    }
-    class destinos {
-        id : UUID "uuid5(NAMESPACE, destino_id)"
-        vector : float[384] "Cosine, HNSW"
-        destino_id : string
-        tags : string[]
+        categorias : string[]
+        localizacao : geo "lat, lon"
+        texto_hash : string
+        modelo_embedding : string
+        versao_embedding : int
     }
 ```
 
@@ -434,15 +429,13 @@ client = QdrantClient(url="http://localhost:6333")
 client.create_collection(
     collection_name="pois",
     vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE),
-    hnsw_config=models.HnswConfigDiff(m=16, ef_construct=100),
+    hnsw_config=models.HnswConfigDiff(m=16, ef_construct=100, full_scan_threshold=10),
+    optimizers_config=models.OptimizersConfigDiff(indexing_threshold=10, default_segment_number=1),
 )
 
 for campo, tipo in [
     ("destino_id", models.PayloadSchemaType.KEYWORD),
     ("tipo", models.PayloadSchemaType.KEYWORD),
-    ("categorias", models.PayloadSchemaType.KEYWORD),
-    ("rating_medio", models.PayloadSchemaType.FLOAT),
-    ("localizacao", models.PayloadSchemaType.GEO),
 ]:
     client.create_payload_index("pois", field_name=campo, field_schema=tipo)
 ```
@@ -457,7 +450,7 @@ NS = uuid.UUID("12345678-1234-5678-1234-567812345678")  # fixo no projeto
 model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
 
 def ponto(poi):
-    texto = f'{poi["nome"]}. {poi["tipo"]}. {" ".join(poi["categorias"])}. {poi["descricao"]}'
+    texto = f'{poi["nome"]}. {poi["tipo"]}. {poi.get("destino_nome", "")}. {" ".join(poi["categorias"])}. {poi["descricao"]}'
     return models.PointStruct(
         id=str(uuid.uuid5(NS, poi["_id"])),
         vector=model.encode(texto, normalize_embeddings=True).tolist(),
@@ -468,12 +461,13 @@ def ponto(poi):
             "categorias": poi["categorias"],
             "localizacao": {"lat": poi["localizacao"]["coordinates"][1],
                             "lon": poi["localizacao"]["coordinates"][0]},
-            "rating_medio": poi.get("rating_medio"),
         },
     )
 ```
 
 ### 4.5 Pesquisa semântica com filtros
+
+Exemplo de consulta direta ao Qdrant; a API atual disponibiliza filtros por destino e tipo, não por raio semântico.
 
 ```python
 vetor = model.encode("praias calmas para famílias", normalize_embeddings=True).tolist()
@@ -495,6 +489,8 @@ poi_ids = [p.payload["poi_id"] for p in res.points]   # depois: Mongo find $in
 ```
 
 ### 4.6 Recomendação
+
+Exemplo de consulta direta; a API atual usa avaliações positivas e exclui todos os POIs avaliados, sem usar vetores negativos.
 
 ```python
 res = client.query_points(
@@ -536,7 +532,7 @@ Métricas: latência média e p95 em N pedidos, e `recall@10` (fração dos 10 r
 | Destino | `favorito.destino_id`, `historico.alvo_id` (se `DESTINO`) | `destinos._id`, `reviews.alvo_id` (se `DESTINO`) | `payload.destino_id` |
 | POI | `historico.alvo_id` (se `POI`) | `pois._id`, `reviews.alvo_id` (se `POI`) | `payload.poi_id` (ponto = `uuid5(poi_id)`) |
 | Utilizador | `utilizador.utilizador_id` | `reviews.utilizador_id` (ID lógico), `reviews.utilizador_nome` (cópia) | não existe (perfil calculado em runtime) |
-| Review e rating | não existe | `reviews` (fonte de verdade), `rating_medio` e `n_reviews` (cópia calculada) | `payload.rating_medio` (opcional, para filtrar) |
+| Review e rating | não existe | `reviews` (fonte de verdade), `rating_medio` e `n_reviews` (cópia calculada) | não duplicados |
 | Localização | não existe | `localizacao` / `centro` (fonte de verdade) | `payload.localizacao` (cópia, para filtro geo) |
 | Texto descritivo | não existe | `descricao` (fonte de verdade) | só o vetor derivado |
 | Preferências | `utilizador_preferencia` | não existe | não existe |
@@ -640,7 +636,7 @@ As funcionalidades com mais de uma base (requisito de integração) são: pesqui
 
 1. Formato dos IDs: string com prefixo (`poi_...`, `dest_...`) em todas as bases.
 2. O `NAMESPACE` do `uuid5` é o mesmo para toda a equipa.
-3. Quem propaga o `rating_medio` para o payload do Qdrant (sugestão: job periódico no backend). No MongoDB o recálculo faz-se na própria escrita da review, pelo `MongoMediator`.
+3. O `rating_medio` permanece no MongoDB e não é duplicado no payload Qdrant.
 4. Onde fica o histórico de atividade: PostgreSQL ou MongoDB.
 5. Embeddings só de POIs, ou também de destinos.
 6. Mediadores: confirmar a variante embebida no backend (proposta) ou serviços independentes, e a estrutura de pacotes (`routers/`, `services/`, `mediators/`).
@@ -648,17 +644,46 @@ As funcionalidades com mais de uma base (requisito de integração) são: pesqui
 
 ## 9. PoC PostgreSQL e MongoDB: backend e frontend
 
+### Arranque local para os colegas
+
+Este modo cria bases **locais e separadas** das bases já configuradas, sem alterar o ficheiro `.env` existente. Requer Docker Desktop iniciado, Docker Compose e Python 3.10 ou superior. Foi preparado para macOS/Linux; no Windows, usar um ambiente Linux/WSL com Docker configurado.
+
+Na raiz do projeto:
+
+```sh
+bash iniciar-local.sh
+```
+
+O comando cria `.venv` e instala dependências se necessário; inicia PostgreSQL, MongoDB e Qdrant em containers com portas dinâmicas acessíveis apenas em `127.0.0.1`; configura o replica set e o esquema; insere o Porto e 17 POIs reais na primeira execução; sincroniza o Qdrant; e inicia o backend em `http://127.0.0.1:8000`. A primeira execução precisa de Internet para as imagens, dependências e o modelo de embeddings, e pode demorar. Se a porta 8000 estiver ocupada, executar, por exemplo, `SMART_TOURISM_HTTP_PORT=8001 bash iniciar-local.sh`.
+
+As credenciais das bases e a chave de sessão são geradas localmente, guardadas em `.smart-tourism-local.env` com permissões privadas e reutilizadas nos arranques seguintes. Não partilhar nem fazer commit desse ficheiro. Estas credenciais não são a conta da aplicação: cada utilizador deve criar a sua conta na interface. O Qdrant não tem autenticação neste modo e está limitado ao próprio computador; esta configuração não é para produção ou exposição à rede.
+
+Os volumes preservam os dados. O seed só é concluído uma vez: arrancar novamente não substitui edições nem repõe POIs apagados. A sincronização de vetores é incremental e não elimina pontos obsoletos automaticamente. Não executar duas sincronizações em simultâneo nem alterar POIs durante a carga.
+
+`Ctrl+C` termina o backend, mas deixa as bases a funcionar. Para parar os containers sem apagar os dados, na raiz do projeto:
+
+```sh
+docker compose --project-name smart-tourism-local --project-directory . --env-file .smart-tourism-local.env -f local/compose.yml stop
+```
+
+Conservar o ficheiro de credenciais juntamente com os volumes: se se perder, credenciais recém-geradas **não** permitem automaticamente aceder às bases existentes. Restaurar o ficheiro original ou recuperar as credenciais das bases antes de voltar a arrancar; não apagar volumes para resolver o problema se os dados forem necessários.
+
+**Validação:** o lançador foi testado numa cópia isolada, com um caminho alternativo para credenciais temporárias: iniciou as bases e o backend, e um segundo arranque preservou os dados e não recalculou os vetores. Também foram testados autenticação, transações e pesquisa. O comando normal ainda deve ser confirmado num computador de um colega: nesta sessão não foi possível voltar a aceder ao ficheiro de credenciais gerado devido à política de exclusão.
+
+### Ligação manual ou a bases existentes
+
 A PoC usa FastAPI, PyMongo e HTML/CSS/JavaScript. O backend lê `MONGODB_URI` de `mongo/atlas-credentials.env` (ficheiro local ignorado pelo Git) e usa `smart_tourism` por omissão. Não colocar credenciais no código nem no README.
 
-Para iniciar em macOS:
+Para preparar o ambiente em macOS, apenas na primeira vez:
 
 ```sh
 cd tabdd/Class-B_Group-13-TABDD
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r backend/requirements.txt
-uvicorn app.main:app --app-dir backend --reload
 ```
+
+Depois, com o Docker Desktop iniciado, executar `bash iniciar.sh` na raiz do projeto. O comando inicia ou reutiliza o container local `smart-tourism-qdrant`, aguarda a disponibilidade, atualiza os vetores a partir do MongoDB e inicia o backend. A sincronização acontece em cada arranque, pode demorar e não elimina pontos obsoletos. Se falhar, o backend não é iniciado; a causa é apresentada no terminal. Usar `Ctrl+C` para parar o backend; o Qdrant mantém-se disponível para o próximo arranque.
 
 Abrir `http://127.0.0.1:8000`. A documentação interativa da API fica em `http://127.0.0.1:8000/docs`. A interface permite filtrar POIs, pesquisar por proximidade e consultar reviews.
 
@@ -672,17 +697,53 @@ SESSION_HTTPS_ONLY=false
 
 Uma chave aleatória pode ser gerada com `python -c "import secrets; print(secrets.token_urlsafe(32))"` e copiada para `SESSION_SECRET`. Reiniciar o backend após alterar o ficheiro. `SESSION_HTTPS_ONLY=false` é apenas para desenvolvimento local em HTTP; em HTTPS usar `true`. A conta da aplicação é separada da conta de acesso à base de dados.
 
-O PostgreSQL deve conter o esquema e os dados iniciais de `postgresql/create_tables.sql` e `postgresql/insert_initial_data.sql` (incluindo o tipo `Turista`). Para guardar lugares favoritos, executar também `postgresql/create_favorito_poi.sql`: cria uma tabela separada e preserva os destinos favoritos já guardados, que não podem ser convertidos automaticamente em lugares. Os scripts de esquema e dados iniciais não são migrações idempotentes: verificar primeiro o estado da base partilhada e coordenar com a equipa antes de os executar. Não carregar `insert_test_data.sql` numa base partilhada sem acordo; inclui passwords de teste que não permitem login. O código não executa estes scripts automaticamente.
+O PostgreSQL deve conter o esquema e os dados iniciais de `postgresql/create_tables.sql` e `postgresql/insert_initial_data.sql` (incluindo o tipo `Turista`). Para guardar lugares favoritos, executar também `postgresql/create_favorito_poi.sql`: cria uma tabela separada e preserva os destinos favoritos já guardados, que não podem ser convertidos automaticamente em lugares. Os scripts de esquema e dados iniciais não são migrações idempotentes: verificar primeiro o estado da base partilhada e coordenar com a equipa antes de os executar. Não carregar `insert_test_data.sql` numa base partilhada sem acordo; inclui passwords de teste que não permitem login. No modo manual, estes scripts não são executados automaticamente; no modo local acima são executados apenas ao criar um volume PostgreSQL novo.
 
 Os testes podem ser executados com `python -m unittest discover -s backend/tests -v`. Para executar também os testes de integração, configurar `TEST_DATABASE_URL` para uma base PostgreSQL **isolada de teste**. Para testar igualmente as duas bases, definir `TEST_MONGODB_URI`; os testes criam e removem apenas um schema PostgreSQL e uma base MongoDB temporários de nome aleatório. Não apontar estas variáveis para dados partilhados.
 
 Para permitir várias reviews por utilizador num MongoDB existente, executar primeiro `mongo/migrate_reviews_multiple.js` como MongoDB Playground na ligação correta. O script substitui o índice único, sem apagar reviews. Não executar enquanto coexistirem versões antigas do backend que gravem reviews. O `mongo/schema.js` atualizado destina-se a bases novas ou já migradas.
 
-Para carregar dados de demonstração, abrir `mongo/seed.mongodb.js` como MongoDB Playground, selecionar a connection usada para criar o schema e executar. O seed usa `updateOne` com `upsert` e apenas insere se não existir uma review correspondente.
+No modo manual, para carregar os dados de demonstração anteriores, abrir `mongo/seed.mongodb.js` como MongoDB Playground, selecionar a connection usada para criar o schema e executar. Esse seed antigo não contém os 17 POIs do Porto: estes são preparados por `local/seed_porto.py` no modo local. O seed antigo usa `updateOne` com `upsert` e apenas insere se não existir uma review correspondente.
 
 O seed não recalcula `rating_medio`, `n_reviews` ou `reviews_recentes` nos destinos e POIs. Esses campos são atualizados quando uma review é guardada pelo mediador ou quando se chama `recalcular_rating` para o alvo.
 
-A interface permite iniciar sessão em `/login.html` e criar conta em `/register.html`, acessíveis através de «Entrar / Registar». Depois de entrar, o perfil na página de exploração permite editar preferências, guardar favoritos, consultar atividade e criar reviews de POIs. A API também suporta reviews de destinos. O MongoDB tem de suportar transações; se o registo no histórico falhar depois de a review ser guardada, a API devolve `503` a indicar explicitamente que a review foi guardada. Não existe ainda reconciliação automática entre as bases.
+A interface permite iniciar sessão em `/login.html` e criar conta em `/register.html`, acessíveis através de «Entrar / Registar». A página `/profile.html` mostra os dados da conta, favoritos, reviews próprias e atividade recente. Depois de entrar, é possível guardar favoritos e criar reviews de POIs. As preferências continuam guardadas e acessíveis pela API, mas não são apresentadas na interface. A API também suporta reviews de destinos. O MongoDB tem de suportar transações; se o registo no histórico falhar depois de a review ser guardada, a API devolve `503` a indicar explicitamente que a review foi guardada. Não existe ainda reconciliação automática entre as bases.
+
+Administradores podem aceder a `/admin.html` e criar ou eliminar destinos e pontos de interesse através de `/api/admin/destinations` e `/api/admin/pois`. As rotas verificam o tipo de utilizador no PostgreSQL em cada pedido; o registo normal cria apenas turistas. Um destino com POIs, reviews ou favoritos de destino não pode ser eliminado. Ao eliminar um POI, apagam-se definitivamente as suas reviews, capa, favoritos de todos os utilizadores e entradas de histórico associadas; a interface pede confirmação. Os dados de outros lugares e destinos são preservados. A criação e eliminação de POIs atualiza o número de lugares do destino numa transação MongoDB. A eliminação coordena favoritos e reviews deste backend com um bloqueio PostgreSQL, mas as bases não partilham uma transação: se houver falha é possível uma eliminação parcial. Nesse caso, repetir a eliminação do mesmo ID para concluir a limpeza; mesmo um POI já ausente tem os dados associados removidos, embora a API devolva `404`. Alterações diretas às bases não são coordenadas. É necessário MongoDB com suporte a transações. A atribuição do tipo Administrador a uma conta é uma operação separada, a coordenar com a equipa responsável pela base.
+
+Na administração, é possível escolher uma capa ao criar um POI ou guardar/substituir a capa de um lugar existente. O upload `PUT /api/admin/pois/{id}/cover` recebe os bytes do ficheiro no corpo (não JSON nem multipart); só administradores podem escrever. Aceita JPG, PNG e WebP até 2 MiB e 16 megapíxeis, valida o conteúdo e converte a primeira imagem para JPEG com dimensão máxima de 1600 × 1600, sem metadados. A coleção MongoDB `poi_capas` guarda uma capa binária por POI (`_id` igual ao ID do lugar); o documento em `pois` guarda `capa_url`. `GET /api/pois/{id}/cover` serve a imagem para a lista e o detalhe, sem incluir os bytes nas pesquisas. A substituição e a eliminação são transacionais. Se a capa falhar ao criar um lugar, a interface informa que o lugar já existe e permite repetir apenas o upload. URLs externas existentes continuam visíveis até serem substituídas; não é necessário migrar os POIs existentes.
+
+### Pesquisa semântica e Qdrant
+
+O comando `bash iniciar.sh` acima automatiza os passos abaixo para o Qdrant local, usando `127.0.0.1:6333` e sem chave API. Requer Docker Desktop e uma ligação MongoDB configurada. Não executar duas sincronizações em simultâneo nem alterar POIs durante a carga. Para uma configuração diferente, os passos manuais são:
+
+Para desenvolvimento local, iniciar um Qdrant com armazenamento persistente (a porta não deve estar a ser usada):
+
+```sh
+docker run -d --name smart-tourism-qdrant -p 127.0.0.1:6333:6333 -v smart-tourism-qdrant:/qdrant/storage qdrant/qdrant:v1.14.1
+```
+
+Adicionar `QDRANT_URL=http://127.0.0.1:6333` ao ficheiro local de configuração descrito acima e reiniciar o backend. A instalação de `backend/requirements.txt` inclui o cliente e o modelo; na primeira utilização o modelo `paraphrase-multilingual-MiniLM-L12-v2` é descarregado, podendo demorar e necessitar de acesso à Internet. Os textos são codificados localmente. Para outro servidor, configurar também `QDRANT_API_KEY` se necessário; usar HTTPS para ligações remotas e não partilhar a chave.
+
+Depois, com o ambiente virtual ativo e as ligações MongoDB e Qdrant configuradas, carregar os lugares:
+
+```sh
+python qdrant/carregar_pois.py
+```
+
+O script cria a coleção `pois` se necessário e sincroniza os lugares sem apagar pontos. Recalcula apenas os embeddings novos ou desatualizados e atualiza separadamente os payloads alterados. Pontos criados antes da carga incremental, sem identificação do modelo e versão, são recalculados uma vez. Para forçar uma reconstrução de todos os embeddings, usar `python qdrant/carregar_pois.py --reindexar`; fazê-lo quando o modelo for atualizado mantendo o mesmo nome ou houver uma alteração ao processo de embedding não refletida na versão. Alterar o modelo para outra dimensão também exige uma coleção compatível.
+
+Para reconciliar pontos de lugares removidos **apenas numa coleção dedicada a este projeto**, usar `python qdrant/carregar_pois.py --prune`. Este comando elimina do Qdrant os pontos com `poi_id` que já não existem no MongoDB; não deve correr em simultâneo com alterações de POIs e recusa a remoção se a coleção MongoDB estiver vazia. Confirma primeiro as ligações e coordena com a equipa antes de operar sobre bases partilhadas.
+
+Para demonstrar HNSW com o conjunto pequeno de POIs, o script configura a coleção `pois`, nova ou existente, com `m=16`, limiares `indexing_threshold` e `full_scan_threshold` de 10 KB e um segmento alvo. A indexação é assíncrona e depende do tamanho e da segmentação; o número de pontos não garante que todos estejam imediatamente indexados. Esta configuração é específica da demonstração e pode não ser a mais eficiente para outros volumes. Verificar o estado e `indexed_vectors_count` em `http://127.0.0.1:6333/collections/pois` quando se usa o Qdrant local.
+
+Em «Por destino», escrever uma frase na barra de pesquisa para usar `GET /api/search?q=...`; os filtros de destino e tipo continuam disponíveis. O nome do destino também faz parte do texto usado para gerar o embedding do POI. A semelhança não garante que todos os resultados pertençam à cidade mencionada: selecionar o destino no filtro quando se pretende uma restrição exata. Com a barra vazia, os filtros listam lugares através do MongoDB. O resultado semântico inclui o score e os dados atuais do MongoDB; pontos órfãos são ignorados. Com sessão iniciada, a pesquisa é registada no histórico. «Para mim» usa reviews com nota 4 ou 5 e exclui todos os lugares já avaliados; sem reviews positivas, usa até três preferências de maior peso, se existirem. A API de recomendações é `GET /api/me/recommendations` e exige sessão. Após atualizar o texto dos embeddings, executar novamente a indexação; `iniciar.sh` já o faz.
+
+No perfil é possível editar nome, e-mail e país de origem, escolher preferências e pesos, guardar ou remover destinos favoritos e consultar e escrever reviews de destinos. O nome registado em reviews existentes é uma cópia da data da publicação; editar o perfil não altera retroativamente essa cópia. As próprias reviews podem ser eliminadas na secção «As minhas reviews».
+
+Em 7 de dezembro de 2026 foram adicionados à base atual 13 locais reais do Porto, com nomes e coordenadas verificados no [Wikidata](https://www.wikidata.org/) e descrições próprias. Estes locais não fazem parte do seed original e a sua presença depende da base utilizada. Ao serem criados pela administração, os vetores correspondentes também foram guardados no Qdrant.
+
+Com `QDRANT_URL` configurada, criar um lugar tenta indexá-lo e a resposta avisa se a indexação falhar; eliminar um lugar também remove o vetor. Uma falha ao eliminar pode deixar as bases parcialmente atualizadas: repetir a eliminação do mesmo ID. Executar novamente o script após falhas, alterações diretas ao MongoDB ou quando o backend funcionou sem Qdrant configurado. Não há sincronização automática para escritas diretas, nem transação distribuída. A listagem por filtros e a pesquisa geográfica continuam a funcionar sem Qdrant; a pesquisa na barra e as recomendações devolvem `503` quando este não está configurado ou acessível.
 
 ## 10. Ações do cliente e requisitos do backend
 
@@ -692,17 +753,17 @@ Esta secção parte do que o utilizador faz na interface e deduz o que o backend
 
 | Tema | Decisão simples | Fica de fora |
 |---|---|---|
-| Utilizadores | Registo e login com e-mail e palavra-passe. A palavra-passe é guardada com hash (`bcrypt` ou `argon2`) em `password_hash`. A sessão é um cookie assinado (`SessionMiddleware` do Starlette) com o `utilizador_id`, sem tabela de sessões. As rotas do utilizador são `/api/me/...` e o backend lê o `utilizador_id` da sessão, nunca do pedido | Tokens JWT, refresh tokens, recuperação de palavra-passe, confirmação de e-mail, funcionalidades próprias de Administrador e Gestor de conteúdos (os tipos existem na tabela `tipo_utilizador`, mas o enunciado não os exige), limite de tentativas |
-| Favoritos | A interface guarda POIs; os destinos existentes permanecem na tabela original e na API | Conversão automática de destinos em POIs |
+| Utilizadores | Registo e login com e-mail e palavra-passe. A palavra-passe é guardada com hash (`bcrypt` ou `argon2`) em `password_hash`. A sessão é um cookie assinado (`SessionMiddleware` do Starlette) com o `utilizador_id`, sem tabela de sessões. A gestão de destinos exige o tipo Administrador verificado no backend | Tokens JWT, refresh tokens, recuperação de palavra-passe, confirmação de e-mail, funcionalidades de Gestor de conteúdos, limite de tentativas |
+| Favoritos | A interface guarda POIs e destinos, em tabelas e APIs separadas | Conversão automática de destinos em POIs |
 | Embeddings | Só dos POIs (ponto 5 da secção 8). Coleção `pois` apenas | Coleção `destinos` no Qdrant |
 | Histórico | Regista pesquisas, favoritos e reviews | Registo de vistas (gera muito volume) |
-| Reviews | Criar várias reviews por utilizador e alvo; `PUT` anterior atualiza a mais recente | Apagar reviews e contas |
+| Reviews | Criar várias reviews por utilizador e alvo e eliminar as próprias; `PUT` anterior atualiza a mais recente | Apagar contas |
 | Listas | Parâmetro `limite` | Paginação por cursor |
 | Consistência | Review e agregado na mesma transação MongoDB; histórico PostgreSQL numa operação posterior. Se o histórico falhar, o erro é registado e a API indica que a review já foi guardada | Reintentos entre bases, chaves de idempotência, rotina de reconciliação |
 | Marca de favorito na exploração | O frontend pede os favoritos do utilizador uma vez e marca os destinos | Cruzamento no backend |
 | Cache | Sem Redis (está só como opcional no diagrama) | Cache |
 
-Quem não tem sessão pode usar A1 a A4, registo e login; A11 continua por implementar. As rotas de perfil e preferências exigem sessão e devolvem `401` sem ela, quando a sessão está configurada. O `password_hash` do DDL (secção 2.2) mantém-se como está.
+Quem não tem sessão pode usar A1 a A4, A11, registo e login. As rotas de perfil e preferências exigem sessão e devolvem `401` sem ela, quando a sessão está configurada. O `password_hash` do DDL (secção 2.2) mantém-se como está.
 
 ### 10.2 Ações, endpoints e bases envolvidas
 
@@ -716,12 +777,12 @@ Legenda: **L** = leitura, **E** = escrita. Estado: Feito, Por fazer.
 | A4 | Exploração geográfica | POIs perto de um ponto, com raio e tipo | `GET /api/pois/near` | Mongo L | Feito |
 | A5 | Perfil | Registar conta (nome, e-mail, palavra-passe, país) | `POST /api/auth/register` | Postgres E | Feito |
 | A6 | Perfil | Iniciar e terminar sessão | `POST /api/auth/login`, `POST /api/auth/logout` | Postgres L | Feito |
-| A7 | Perfil | Ver o perfil, escolher preferências e pesos | `GET /api/me`, `GET /api/preferences`, `GET` e `PUT /api/me/preferences` | Postgres L/E (as preferências numa transação) | Feito |
+| A7 | Perfil | Ver e editar o perfil, escolher preferências e pesos | `GET` e `PUT /api/me`, `GET /api/preferences`, `GET` e `PUT /api/me/preferences` | Postgres L/E (as preferências numa transação) | Feito |
 | A8 | Perfil | Guardar, listar e remover lugares favoritos; manter a API de destinos | `GET /api/me/favorite-pois`, `PUT` e `DELETE /api/me/favorite-pois/{poi_id}`; destinos em `/api/me/favorites` | Mongo L (valida o alvo), Postgres L/E (favorito e histórico) | Feito; POIs requerem `create_favorito_poi.sql` |
 | A9 | Perfil | Ver o histórico de atividade | `GET /api/me/activity` | Postgres L | Feito |
-| A10 | Reviews | Criar reviews de um destino ou POI | `POST /api/me/reviews/{alvo_tipo}/{alvo_id}`; `PUT` atualiza a mais recente ou cria se não existir | Postgres L (utilizador), Mongo E (review e agregados), Postgres E (histórico) | Requer migração do índice existente |
-| A11 | Pesquisa em linguagem natural | Pesquisar por frase | `GET /api/search?q=...` | Qdrant L, Mongo L, Postgres E (histórico, só com sessão) | Por fazer |
-| A12 | Recomendações | Obter recomendações personalizadas | `GET /api/me/recommendations` | Postgres L, Mongo L, Qdrant L, Mongo L (POIs) | Por fazer |
+| A10 | Reviews | Criar reviews de um destino ou POI e listar e eliminar as próprias | `GET /api/me/reviews`, `POST /api/me/reviews/{alvo_tipo}/{alvo_id}`, `DELETE /api/me/reviews/{review_id}`; `PUT` atualiza a mais recente ou cria se não existir | Postgres L (utilizador), Mongo L/E (review e agregados), Postgres E (histórico ao criar) | Requer migração do índice existente |
+| A11 | Pesquisa em linguagem natural | Pesquisar por frase | `GET /api/search?q=...` | Qdrant L, Mongo L, Postgres E (histórico, só com sessão) | Feito; requer índice Qdrant |
+| A12 | Recomendações | Obter recomendações personalizadas | `GET /api/me/recommendations` | Postgres L, Mongo L, Qdrant L, Mongo L (POIs) | Feito; requer índice Qdrant |
 
 Integrações entre bases (requisito do enunciado): A8 (MongoDB e PostgreSQL), A10 (PostgreSQL e MongoDB), A11 (Qdrant, MongoDB e PostgreSQL) e A12 (as três). A11 e A12 cobrem a exigência de usar o Qdrant.
 
@@ -732,7 +793,7 @@ A3 devolve os campos de agregado quando estão presentes no POI. O frontend atua
 - **A5 (registo):** o e-mail é único (`409` se já existe). Grava o hash da palavra-passe, nunca o texto, e atribui o tipo `Turista` (`tipo_utilizador_id` é obrigatório).
 - **A6 (login):** compara a palavra-passe com o hash e, se coincidir, guarda o `utilizador_id` na sessão. Erro com a mesma resposta (`401`) para e-mail desconhecido ou palavra-passe errada.
 - **A8 (favorito):** confirma no MongoDB que o lugar ou destino existe (`404` se não), grava o favorito no PostgreSQL e regista a atividade `FAVORITO` apenas quando é novo. Um lugar removido do MongoDB continua removível dos favoritos.
-- **A10 (review):** confirma o utilizador no PostgreSQL; o mediador MongoDB confirma o alvo e insere a review e recalcula o agregado na mesma transação (secção 3). Depois, regista a atividade `REVIEW` no PostgreSQL.
+- **A10 (review):** confirma o utilizador no PostgreSQL; o mediador MongoDB confirma o alvo e insere a review e recalcula o agregado na mesma transação (secção 3). Depois, regista a atividade `REVIEW` no PostgreSQL. A eliminação verifica o autor e recalcula os agregados na mesma transação; o histórico anterior mantém-se.
 - **A11 (pesquisa):** gera o embedding da frase, pede os POIs mais próximos ao Qdrant, completa-os com o MongoDB mantendo a ordem do score e regista a atividade `PESQUISA`. Sem sessão, não regista.
 - **A12 (recomendação):**
   1. Obtém do MongoDB os POIs que o utilizador avaliou com nota 4 ou mais.
@@ -762,7 +823,7 @@ A3 devolve os campos de agregado quando estão presentes no POI. O frontend atua
 
 - Quatro serviços: favoritos (A8), reviews (A10), pesquisa (A11) e recomendações (A12).
 - As restantes rotas chamam diretamente o mediador respetivo, sem serviço.
-- O modelo de embeddings é carregado uma vez no arranque.
+- O modelo de embeddings é carregado quando for necessário e reutilizado no processo.
 
 **Autenticação**
 
@@ -774,7 +835,7 @@ A3 devolve os campos de agregado quando estão presentes no POI. O frontend atua
 
 - Modelos Pydantic: e-mail válido, palavra-passe com tamanho mínimo, `rating` de 1 a 5, comentário com tamanho máximo, `peso` de 1 a 5 e `q` com tamanho mínimo e máximo.
 - Um `alvo_id` ou `destino_id` que não existe no MongoDB devolve `404`.
-- Erros previstos: `401`, `404`, `409`, `422` e `503` (hoje só se trata `PyMongoError`; o PostgreSQL e o Qdrant também têm de ser tratados).
+- Erros previstos: `401`, `404`, `409`, `422` e `503` para indisponibilidade das bases.
 
 **Dados e carga**
 
@@ -800,8 +861,8 @@ A3 devolve os campos de agregado quando estão presentes no POI. O frontend atua
 1. `PostgresMediator`, registo, login e sessão (A5, A6), e perfil e preferências (A7).
 2. Favoritos e histórico (A8, A9).
 3. Reviews (A10).
-4. Ingestão para o Qdrant e `QdrantMediator`, e a pesquisa semântica (A11).
-5. Recomendações (A12).
+4. Ingestão para o Qdrant e `QdrantMediator`, e a pesquisa semântica (A11) — implementados.
+5. Recomendações (A12) — implementadas.
 6. Carga de dados em volume e experiências da Parte II-B.
 
 Com esta ordem, as integrações de PostgreSQL com MongoDB (A8 e A10) ficam completas no passo 3, e as que usam o Qdrant (A11 e A12) nos passos 4 e 5.
@@ -815,7 +876,9 @@ Com esta ordem, as integrações de PostgreSQL com MongoDB (A8 e A10) ficam comp
 | [T04: índices](https://moodle.isep.ipp.pt/mod/resource/view.php?id=83532) | Escolher índices para consultas reais: por exemplo, `(utilizador_id, criado_em DESC)` para histórico recente e `(alvo_tipo, alvo_id, criado_em)` para reviews por alvo. A melhoria de leitura tem custos de espaço e de manutenção nas escritas. |
 | [TP02: vistas materializadas](https://moodle.isep.ipp.pt/mod/resource/view.php?id=80468) | Resultados pré-calculados poupam leituras e agregações, mas exigem espaço e uma política de atualização. O rating no MongoDB é um valor calculado, não uma vista materializada PostgreSQL; qualquer vista relacional seria uma alternativa a avaliar, não uma funcionalidade existente. |
 
-Para a Parte II-B do [enunciado](https://moodle.isep.ipp.pt/mod/resource/view.php?id=84518), falta executar experiências nas três bases, com queries ligadas às funcionalidades implementadas:
+Para a Parte II-B do [enunciado](https://moodle.isep.ipp.pt/mod/resource/view.php?id=84518), foram executadas experiências isoladas nas três bases. Os resultados, métodos e limitações estão no [relatório](RELATORIO.md), com os planos e tempos em [resultados_indices.json](resultados_indices.json) e o código de reprodução em [experiencias_indices.py](experiencias_indices.py). O conjunto de vetores é sintético e a aplicação de demonstração ainda precisa de dados adequados em maior volume. Para aprofundar a avaliação:
+
+Foi também feita uma comparação com os 17 POIs reais da aplicação, numa coleção Qdrant local dedicada e com limiares reduzidos para que HNSW fosse construído: ver [resultados](qdrant/resultados_pois_reais.json) e [script](qdrant/experiencia_pois_reais.py). A experiência não altera a coleção da aplicação; requer que a API esteja ligada e que se indique um Qdrant de teste local.
 
 1. Preparar dados representativos, registar volumes, distribuição, versões e índices existentes; usar a mesma query, parâmetros e dados nas comparações.
 2. No PostgreSQL e no MongoDB, comparar os planos e métricas antes e depois dos índices escolhidos; incluir também um caso de baixa seletividade ou coleção pequena. Não remover índices necessários à PoC em produção.
