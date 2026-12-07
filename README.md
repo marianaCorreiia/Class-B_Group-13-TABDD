@@ -11,6 +11,8 @@ Propostas de modelação para a Parte I do projeto (PostgreSQL, MongoDB, Qdrant)
 
 O backend integra PostgreSQL, MongoDB e Qdrant para favoritos, reviews, pesquisa semântica e recomendações. Uma primeira avaliação experimental com dados sintéticos e bases isoladas está no [relatório](RELATORIO.md).
 
+Para uma explicação técnica do arranque, das pastas e do percurso do código, consultar o [guia técnico](GUIA_TECNICO.md).
+
 ## 1. Visão geral e fronteiras
 
 ```mermaid
@@ -707,7 +709,7 @@ No modo manual, para carregar os dados de demonstração anteriores, abrir `mong
 
 O seed não recalcula `rating_medio`, `n_reviews` ou `reviews_recentes` nos destinos e POIs. Esses campos são atualizados quando uma review é guardada pelo mediador ou quando se chama `recalcular_rating` para o alvo.
 
-A interface permite iniciar sessão em `/login.html` e criar conta em `/register.html`, acessíveis através de «Entrar / Registar». A página `/profile.html` mostra os dados da conta, favoritos, reviews próprias e atividade recente. Depois de entrar, é possível guardar favoritos e criar reviews de POIs. As preferências continuam guardadas e acessíveis pela API, mas não são apresentadas na interface. A API também suporta reviews de destinos. O MongoDB tem de suportar transações; se o registo no histórico falhar depois de a review ser guardada, a API devolve `503` a indicar explicitamente que a review foi guardada. Não existe ainda reconciliação automática entre as bases.
+A interface permite iniciar sessão em `/login.html` e criar conta em `/register.html`, acessíveis através de «Entrar / Registar». A página `/profile.html` mostra os dados da conta, preferências, favoritos, reviews próprias e atividade recente. Depois de entrar, é possível guardar favoritos e criar reviews de POIs. A API também suporta reviews de destinos. O MongoDB tem de suportar transações; se o registo no histórico falhar depois de a review ser guardada, a API devolve `503` a indicar explicitamente que a review foi guardada. Não existe ainda reconciliação automática entre as bases.
 
 Administradores podem aceder a `/admin.html` e criar ou eliminar destinos e pontos de interesse através de `/api/admin/destinations` e `/api/admin/pois`. As rotas verificam o tipo de utilizador no PostgreSQL em cada pedido; o registo normal cria apenas turistas. Um destino com POIs, reviews ou favoritos de destino não pode ser eliminado. Ao eliminar um POI, apagam-se definitivamente as suas reviews, capa, favoritos de todos os utilizadores e entradas de histórico associadas; a interface pede confirmação. Os dados de outros lugares e destinos são preservados. A criação e eliminação de POIs atualiza o número de lugares do destino numa transação MongoDB. A eliminação coordena favoritos e reviews deste backend com um bloqueio PostgreSQL, mas as bases não partilham uma transação: se houver falha é possível uma eliminação parcial. Nesse caso, repetir a eliminação do mesmo ID para concluir a limpeza; mesmo um POI já ausente tem os dados associados removidos, embora a API devolva `404`. Alterações diretas às bases não são coordenadas. É necessário MongoDB com suporte a transações. A atribuição do tipo Administrador a uma conta é uma operação separada, a coordenar com a equipa responsável pela base.
 

@@ -2,11 +2,9 @@
 
 - **Unidade curricular:** Advanced Topics in Databases
 - **Turma e grupo:** Class B, grupo 13 — confirmar designação para a entrega
-- **Especialização:** [a preencher]
 - **Elementos:** Gabriela Ribeiro (1260527), André Gonçalves (1230794) e Mariana Correia (1211883)
 - **Data:** dezembro de 2026
 
-> **Informação ainda necessária para a entrega:** especialização e feedback efetivamente recebido na semana 9. As revisões técnicas conhecidas são descritas abaixo, mas não se atribuem ao feedback sem confirmação.
 
 ## Resumo
 
@@ -203,9 +201,3 @@ A solução demonstra a integração de modelos relacional, documental/geográfi
 - [Modelo paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2).
 - [Wikidata](https://www.wikidata.org/) — consulta de nomes e coordenadas dos locais acrescentados.
 - Código, esquema, procedimentos e resultados disponíveis no [README](README.md), [experiencias_indices.py](experiencias_indices.py), [resultados_indices.json](resultados_indices.json) e [resultados dos POIs](qdrant/resultados_pois_reais.json).
-
-## 9. Feedback, IA e entrega
-
-- **Feedback da semana 9:** [a preencher pela equipa com o feedback efetivamente recebido]. As alterações conhecidas à proposta são descritas na secção 2.4; a equipa deve indicar quais responderam ao feedback e justificar essa relação.
-- **Utilização de IA:** foi utilizado um assistente Copilot para apoiar a implementação, os testes, a análise de resultados e a redação deste relatório. A equipa deve rever o conteúdo e declarar quaisquer outras ferramentas de IA que tenha utilizado.
-- **Entrega:** confirmar os dados dos alunos e criar o ZIP com o nome `ClassQ_Branch_xxxxxxx_yyyyyyy_zzzzzzz.ZIP`, adaptado à turma, especialização e números dos elementos, até 8 de dezembro de 2026 às 23h59. Preparar a apresentação e a justificação das escolhas e resultados.
