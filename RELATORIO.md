@@ -3,10 +3,10 @@
 - **Unidade curricular:** Advanced Topics in Databases
 - **Turma e grupo:** Class B, grupo 13 — confirmar designação para a entrega
 - **Especialização:** [a preencher]
-- **Elementos e números de estudante:** [a preencher pelo grupo]
+- **Elementos:** Gabriela Ribeiro (1260527), André Gonçalves (1230794) e Mariana Correia (1211883)
 - **Data:** dezembro de 2026
 
-> **Informação ainda necessária para a entrega:** identificação dos estudantes, especialização e feedback efetivamente recebido na semana 9. As revisões técnicas conhecidas são descritas abaixo, mas não se atribuem ao feedback sem confirmação.
+> **Informação ainda necessária para a entrega:** especialização e feedback efetivamente recebido na semana 9. As revisões técnicas conhecidas são descritas abaixo, mas não se atribuem ao feedback sem confirmação.
 
 ## Resumo
 
