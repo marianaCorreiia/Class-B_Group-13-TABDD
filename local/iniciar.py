@@ -138,9 +138,7 @@ def main() -> None:
         "DATABASE_URL": postgres_uri, "QDRANT_URL": qdrant_url, "QDRANT_API_KEY": "",
         "SESSION_SECRET": valores["SESSION_SECRET"], "SESSION_HTTPS_ONLY": "false",
     })
-    print("A sincronizar os POIs com o Qdrant...", flush=True)
-    subprocess.run([sys.executable, "qdrant/carregar_pois.py"], env=ambiente, check=True)
-    print(f"Aplicação disponível em http://127.0.0.1:{porta_http}", flush=True)
+    print(f"A iniciar a aplicação em http://127.0.0.1:{porta_http}; aguarda a sincronização.", flush=True)
     os.execvpe(sys.executable, [
         sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir", "backend",
         "--host", "127.0.0.1", "--port", porta_http,

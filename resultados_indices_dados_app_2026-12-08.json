@@ -1,0 +1,58 @@
+{
+  "descricao": "Medições agregadas em bases locais descartáveis, com dados obtidos da aplicação. Não contém conteúdos de reviews ou do histórico.",
+  "repeticoes_por_serie": 30,
+  "metodo": "Uma consulta de aquecimento antes de cada série; mediana medida pelo cliente; cache não controlada.",
+  "postgresql": {
+    "data_utc": "2026-12-08T12:27:32.107277+00:00",
+    "versao": "16.16",
+    "origem": "Histórico de uma conta autenticada, com identificador do utilizador substituído na cópia.",
+    "atividades_copiadas": 39,
+    "limite_api": 100,
+    "limite_api_atingido": false,
+    "resultados_por_consulta": 39,
+    "indice": ["utilizador_id ASC", "criado_em DESC"],
+    "sem_indice": {
+      "plano": ["Seq Scan", "Sort", "Limit"],
+      "mediana_ms": 0.560,
+      "latencias_ms": [0.521, 0.628, 1.114, 0.989, 1.206, 1.074, 0.742, 0.646, 0.445, 0.526, 0.463, 0.435, 0.443, 0.495, 0.48, 0.499, 0.88, 0.459, 0.698, 0.536, 0.573, 0.558, 0.561, 0.607, 0.581, 0.567, 0.519, 0.541, 0.712, 0.531]
+    },
+    "com_indice_plano_natural": {
+      "plano": ["Seq Scan", "Sort", "Limit"],
+      "mediana_ms": 0.435,
+      "latencias_ms": [0.445, 0.471, 0.469, 0.407, 0.381, 0.438, 0.378, 0.389, 0.414, 0.432, 0.497, 0.637, 0.533, 0.477, 0.424, 0.394, 0.511, 0.469, 0.501, 0.477, 0.494, 0.407, 0.453, 0.497, 0.43, 0.391, 0.38, 0.408, 0.373, 0.423]
+    },
+    "com_indice_scan_sequencial_desencorajado": {
+      "configuracao": "enable_seqscan = off",
+      "plano": ["Index Scan", "Incremental Sort", "Limit"],
+      "mediana_ms": 0.410,
+      "latencias_ms": [0.459, 0.453, 0.426, 0.43, 0.396, 0.401, 0.409, 0.411, 0.438, 0.414, 0.424, 0.395, 0.604, 0.949, 0.458, 0.391, 0.411, 0.412, 0.4, 0.358, 0.361, 0.415, 0.394, 0.386, 0.416, 0.397, 0.389, 0.391, 0.385, 0.383]
+    }
+  },
+  "mongodb": {
+    "data_utc": "2026-12-08T12:24:59.417310+00:00",
+    "versao": "7.0.48",
+    "origem": "Reviews devolvidas pela API para os POIs e destinos disponíveis, copiadas para uma coleção de teste.",
+    "pois": 19,
+    "destinos": 2,
+    "reviews_copiadas": 44,
+    "alvo": "Torre dos Clérigos",
+    "limite_por_consulta": 20,
+    "indice": {"alvo_tipo": 1, "alvo_id": 1, "criado_em": -1},
+    "sem_indice": {
+      "plano": ["COLLSCAN", "SORT"],
+      "resultados": 3,
+      "documentos_examinados": 44,
+      "chaves_examinadas": 0,
+      "mediana_ms": 0.976,
+      "latencias_ms": [1.675, 1.127, 1.0, 0.977, 1.266, 1.468, 1.132, 1.24, 1.045, 0.837, 0.874, 0.831, 1.083, 0.868, 1.009, 0.974, 0.888, 0.877, 0.834, 1.112, 0.974, 1.874, 1.438, 1.501, 0.926, 0.861, 0.81, 0.845, 0.831, 0.842]
+    },
+    "com_indice": {
+      "plano": ["IXSCAN", "FETCH", "LIMIT"],
+      "resultados": 3,
+      "documentos_examinados": 3,
+      "chaves_examinadas": 3,
+      "mediana_ms": 0.752,
+      "latencias_ms": [0.751, 0.948, 0.897, 0.715, 0.868, 1.027, 0.874, 0.665, 0.676, 0.723, 0.73, 0.77, 0.816, 0.822, 0.77, 0.945, 1.142, 0.878, 0.932, 0.658, 0.674, 0.664, 0.7, 0.647, 0.674, 0.728, 0.801, 0.754, 0.619, 0.673]
+    }
+  }
+}

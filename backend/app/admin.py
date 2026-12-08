@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
 from PIL import Image, ImageOps, UnidentifiedImageError
 from psycopg import Error as PostgresError
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 from starlette.concurrency import run_in_threadpool
@@ -62,6 +62,31 @@ class PontoInteresse(BaseModel):
     descricao: str = Field(default="", max_length=2000)
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+
+class TipoPontoInteresse(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    nome: str = Field(min_length=1, max_length=50)
+
+    @field_validator("nome")
+    @classmethod
+    def normalizar_nome(cls, nome: str) -> str:
+        nome = nome.casefold()
+        if len(nome) > 50:
+            raise ValueError("O tipo não pode ultrapassar 50 caracteres.")
+        return nome
+
+
+@router.post("/poi-types", status_code=201)
+def criar_tipo_poi(dados: TipoPontoInteresse, mongo: MongoMediator = Depends(get_mongo_mediator)) -> dict[str, str]:
+    if any(tipo.casefold() == dados.nome.casefold() for tipo in mongo.listar_tipos_poi()):
+        raise HTTPException(status_code=409, detail="Já existe um tipo com esse nome.")
+    try:
+        mongo.criar_tipo_poi(dados.nome)
+    except DuplicateKeyError as error:
+        raise HTTPException(status_code=409, detail="Já existe um tipo com esse nome.") from error
+    return {"nome": dados.nome}
 
 
 @router.get("/destinations")

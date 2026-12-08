@@ -1,4 +1,6 @@
 import importlib.util
+import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -174,6 +176,56 @@ class QdrantApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertIn("não indexado", response.json()["aviso"])
         self.mongo.criar_poi.assert_called_once()
+
+
+class QdrantStartupTests(unittest.TestCase):
+    def setUp(self):
+        for attribute in ("mongo_client", "qdrant"):
+            state_patch = patch.object(app.state, attribute, None, create=True)
+            state_patch.start()
+            self.addCleanup(state_patch.stop)
+
+    def test_arranque_sincroniza_antes_de_aceitar_pedidos(self):
+        variables = {"MONGODB_URI": "mongodb://127.0.0.1:27017", "QDRANT_URL": "http://127.0.0.1:6333"}
+        root = Path(__file__).resolve().parents[2]
+        with (
+            patch.dict(os.environ, variables),
+            patch("app.main.MongoClient") as mongo,
+            patch("app.main.QdrantClient") as qdrant,
+            patch("app.main.subprocess.run") as sincronizar,
+        ):
+            with TestClient(app):
+                sincronizar.assert_called_once_with(
+                    [sys.executable, str(root / "qdrant" / "carregar_pois.py")], cwd=root, check=True,
+                )
+            mongo.return_value.close.assert_called_once()
+            qdrant.return_value.close.assert_called_once()
+
+    def test_arranque_falha_se_a_sincronizacao_falhar(self):
+        variables = {"MONGODB_URI": "mongodb://127.0.0.1:27017", "QDRANT_URL": "http://127.0.0.1:6333"}
+        erro = subprocess.CalledProcessError(1, "sincronizacao")
+        with (
+            patch.dict(os.environ, variables),
+            patch("app.main.MongoClient") as mongo,
+            patch("app.main.QdrantClient") as qdrant,
+            patch("app.main.subprocess.run", side_effect=erro),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            try:
+                with TestClient(app):
+                    self.fail("A aplicação não deve iniciar se a sincronização falhar.")
+            finally:
+                mongo.return_value.close.assert_called_once()
+                qdrant.return_value.close.assert_called_once()
+
+    def test_arranque_sem_qdrant_nao_tenta_sincronizar(self):
+        with (
+            patch.dict(os.environ, {"MONGODB_URI": "mongodb://127.0.0.1:27017", "QDRANT_URL": ""}),
+            patch("app.main.MongoClient"),
+            patch("app.main.subprocess.run") as sincronizar,
+        ):
+            with TestClient(app):
+                sincronizar.assert_not_called()
 
 
 if __name__ == "__main__":

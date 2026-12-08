@@ -56,7 +56,5 @@ until curl --fail --silent --max-time 2 "$QDRANT_URL/readyz" >/dev/null; do
     sleep 1
 done
 
-echo "A sincronizar os lugares com o Qdrant..."
-"$python" qdrant/carregar_pois.py
-echo "A iniciar a aplicação em http://127.0.0.1:8000"
+echo "A iniciar a aplicação; a sincronização do Qdrant ocorre antes de ficar disponível."
 exec "$python" -m uvicorn app.main:app --app-dir backend --reload

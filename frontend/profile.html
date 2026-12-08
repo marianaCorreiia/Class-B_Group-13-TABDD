@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#174b3a">
   <title>Rota | O meu perfil</title>
-  <link rel="stylesheet" href="/styles.css?v=7">
+  <link rel="stylesheet" href="/styles.css?v=14">
 </head>
 <body>
   <header class="topbar">
@@ -47,48 +47,23 @@
           </form>
         </details>
       </section>
-      <section class="account profile-card" aria-labelledby="preferences-title">
-        <h2 id="preferences-title">As minhas preferências</h2>
-        <p class="muted">Escolhe a importância de cada interesse para as recomendações.</p>
-        <p id="preferences-feedback" class="feedback" role="status">A carregar...</p>
-        <form id="preferences-form" class="account-form" hidden>
-          <div id="preferences-list"></div>
-          <button class="search-button" type="submit">Guardar preferências</button>
-        </form>
-      </section>
-      <section class="account profile-card" aria-labelledby="destinations-title">
-        <h2 id="destinations-title">Destinos favoritos e reviews</h2>
-        <p id="destination-feedback" class="feedback" role="status">A carregar...</p>
-        <div id="destination-content" hidden>
-          <p id="favorite-destinations" class="muted"></p>
-          <label class="field">Destino<select id="profile-destination"></select></label>
-          <button class="review-delete" id="destination-favorite" type="button" disabled>Favoritos</button>
-          <h3>Reviews do destino</h3>
-          <div id="destination-reviews" class="review-list" aria-live="polite"></div>
-          <form id="destination-review-form" class="account-form">
-            <label class="field">Nota<select name="rating"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
-            <label class="field">Comentário<textarea name="comentario" maxlength="2000"></textarea></label>
-            <button class="search-button" type="submit">Guardar review do destino</button>
-          </form>
-        </div>
-      </section>
       <div class="profile-grid">
         <section class="account profile-card" aria-labelledby="favorites-title">
           <h2 id="favorites-title">Lugares favoritos</h2>
-          <div id="favorites-list" aria-live="polite">A carregar...</div>
+          <div id="favorites-list" role="region" aria-labelledby="favorites-title" aria-live="polite" tabindex="0">A carregar...</div>
         </section>
         <section class="account profile-card" aria-labelledby="my-reviews-title">
           <h2 id="my-reviews-title">As minhas reviews</h2>
-          <div id="my-reviews-list" aria-live="polite">A carregar...</div>
+          <div id="my-reviews-list" role="region" aria-labelledby="my-reviews-title" aria-live="polite" tabindex="0">A carregar...</div>
         </section>
       </div>
       <section class="account profile-card" aria-labelledby="activity-title">
         <h2 id="activity-title">Atividade recente</h2>
-        <div id="activity-list" aria-live="polite">A carregar...</div>
+        <div id="activity-list" role="region" aria-labelledby="activity-title" aria-live="polite" tabindex="0">A carregar...</div>
       </section>
     </div>
   </main>
   <script src="/api.js" defer></script>
-  <script src="/profile.js?v=3" defer></script>
+  <script src="/profile.js?v=5" defer></script>
 </body>
 </html>

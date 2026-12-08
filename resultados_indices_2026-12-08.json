@@ -1,0 +1,551 @@
+{
+  "data": "2026-12-08T11:52:58.519980+00:00",
+  "cache": "Uma consulta de aquecimento antes de cada série; cache não controlada.",
+  "repeticoes": 20,
+  "postgresql": {
+    "versao": "16.16 (Debian 16.16-1.pgdg13+1)",
+    "total": 200000,
+    "utilizadores": 1000,
+    "por_utilizador": 200,
+    "query": "SELECT atividade_id, tipo, alvo_tipo, alvo_id, termo_pesquisa, criado_em\n                   FROM historico_atividade WHERE utilizador_id = %s\n                   ORDER BY criado_em DESC, atividade_id DESC LIMIT %s",
+    "parametros": [
+      501,
+      50
+    ],
+    "sem_indice": {
+      "plano": {
+        "Plan": {
+          "Node Type": "Limit",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 4141.48,
+          "Total Cost": 4147.23,
+          "Plan Rows": 50,
+          "Plan Width": 216,
+          "Actual Startup Time": 3.594,
+          "Actual Total Time": 4.271,
+          "Actual Rows": 50,
+          "Actual Loops": 1,
+          "Shared Hit Blocks": 1711,
+          "Shared Read Blocks": 0,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Plans": [
+            {
+              "Node Type": "Gather Merge",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 4141.48,
+              "Total Cost": 4154.94,
+              "Plan Rows": 117,
+              "Plan Width": 216,
+              "Actual Startup Time": 3.593,
+              "Actual Total Time": 4.268,
+              "Actual Rows": 50,
+              "Actual Loops": 1,
+              "Workers Planned": 1,
+              "Workers Launched": 1,
+              "Shared Hit Blocks": 1711,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Plans": [
+                {
+                  "Node Type": "Sort",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Startup Cost": 3141.47,
+                  "Total Cost": 3141.77,
+                  "Plan Rows": 117,
+                  "Plan Width": 216,
+                  "Actual Startup Time": 3.009,
+                  "Actual Total Time": 3.01,
+                  "Actual Rows": 38,
+                  "Actual Loops": 2,
+                  "Sort Key": [
+                    "criado_em DESC",
+                    "atividade_id DESC"
+                  ],
+                  "Sort Method": "top-N heapsort",
+                  "Sort Space Used": 32,
+                  "Sort Space Type": "Memory",
+                  "Shared Hit Blocks": 1711,
+                  "Shared Read Blocks": 0,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0,
+                  "Workers": [
+                    {
+                      "Worker Number": 0,
+                      "Sort Method": "quicksort",
+                      "Sort Space Used": 30,
+                      "Sort Space Type": "Memory"
+                    }
+                  ],
+                  "Plans": [
+                    {
+                      "Node Type": "Seq Scan",
+                      "Parent Relationship": "Outer",
+                      "Parallel Aware": true,
+                      "Async Capable": false,
+                      "Relation Name": "historico_atividade",
+                      "Alias": "historico_atividade",
+                      "Startup Cost": 0.0,
+                      "Total Cost": 3137.59,
+                      "Plan Rows": 117,
+                      "Plan Width": 216,
+                      "Actual Startup Time": 0.014,
+                      "Actual Total Time": 2.979,
+                      "Actual Rows": 100,
+                      "Actual Loops": 2,
+                      "Filter": "(utilizador_id = '501'::smallint)",
+                      "Rows Removed by Filter": 99900,
+                      "Shared Hit Blocks": 1667,
+                      "Shared Read Blocks": 0,
+                      "Shared Dirtied Blocks": 0,
+                      "Shared Written Blocks": 0,
+                      "Local Hit Blocks": 0,
+                      "Local Read Blocks": 0,
+                      "Local Dirtied Blocks": 0,
+                      "Local Written Blocks": 0,
+                      "Temp Read Blocks": 0,
+                      "Temp Written Blocks": 0,
+                      "Workers": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "Planning": {
+          "Shared Hit Blocks": 0,
+          "Shared Read Blocks": 0,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0
+        },
+        "Planning Time": 0.037,
+        "Triggers": [],
+        "Execution Time": 4.287
+      },
+      "mediana_ms": 5.103,
+      "latencias_ms": [
+        4.931,
+        4.899,
+        5.577,
+        5.544,
+        4.957,
+        4.785,
+        4.413,
+        4.62,
+        4.779,
+        5.334,
+        5.558,
+        5.61,
+        5.283,
+        5.604,
+        5.022,
+        5.161,
+        5.104,
+        5.429,
+        5.102,
+        5.048
+      ]
+    },
+    "com_indice": {
+      "plano": {
+        "Plan": {
+          "Node Type": "Limit",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 4.25,
+          "Total Cost": 196.34,
+          "Plan Rows": 50,
+          "Plan Width": 216,
+          "Actual Startup Time": 0.058,
+          "Actual Total Time": 0.077,
+          "Actual Rows": 50,
+          "Actual Loops": 1,
+          "Shared Hit Blocks": 54,
+          "Shared Read Blocks": 3,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Plans": [
+            {
+              "Node Type": "Incremental Sort",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 4.25,
+              "Total Cost": 768.78,
+              "Plan Rows": 199,
+              "Plan Width": 216,
+              "Actual Startup Time": 0.057,
+              "Actual Total Time": 0.074,
+              "Actual Rows": 50,
+              "Actual Loops": 1,
+              "Sort Key": [
+                "criado_em DESC",
+                "atividade_id DESC"
+              ],
+              "Presorted Key": [
+                "criado_em"
+              ],
+              "Full-sort Groups": {
+                "Group Count": 2,
+                "Sort Methods Used": [
+                  "quicksort"
+                ],
+                "Sort Space Memory": {
+                  "Average Sort Space Used": 27,
+                  "Peak Sort Space Used": 27
+                }
+              },
+              "Shared Hit Blocks": 54,
+              "Shared Read Blocks": 3,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Plans": [
+                {
+                  "Node Type": "Index Scan",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": false,
+                  "Async Capable": false,
+                  "Scan Direction": "Forward",
+                  "Index Name": "idx_hist_user_data",
+                  "Relation Name": "historico_atividade",
+                  "Alias": "historico_atividade",
+                  "Startup Cost": 0.42,
+                  "Total Cost": 759.83,
+                  "Plan Rows": 199,
+                  "Plan Width": 216,
+                  "Actual Startup Time": 0.024,
+                  "Actual Total Time": 0.064,
+                  "Actual Rows": 51,
+                  "Actual Loops": 1,
+                  "Index Cond": "(utilizador_id = '501'::smallint)",
+                  "Rows Removed by Index Recheck": 0,
+                  "Shared Hit Blocks": 54,
+                  "Shared Read Blocks": 3,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0
+                }
+              ]
+            }
+          ]
+        },
+        "Planning": {
+          "Shared Hit Blocks": 33,
+          "Shared Read Blocks": 1,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0
+        },
+        "Planning Time": 0.089,
+        "Triggers": [],
+        "Execution Time": 0.084
+      },
+      "mediana_ms": 0.312,
+      "latencias_ms": [
+        0.403,
+        0.38,
+        0.53,
+        0.481,
+        0.371,
+        0.334,
+        0.336,
+        0.31,
+        0.313,
+        0.302,
+        0.315,
+        0.305,
+        0.293,
+        0.292,
+        0.298,
+        0.289,
+        0.291,
+        0.31,
+        0.322,
+        0.312
+      ]
+    }
+  },
+  "mongodb": {
+    "versao": "7.0.48",
+    "total": 150000,
+    "reviews_por_alvo": 150,
+    "query": {
+      "find": "reviews",
+      "filter": {
+        "alvo_tipo": "POI",
+        "alvo_id": "poi_501"
+      },
+      "sort": {
+        "criado_em": -1
+      },
+      "limit": 20
+    },
+    "sem_indice": {
+      "plano": {
+        "stage": "SORT",
+        "sortPattern": {
+          "criado_em": -1
+        },
+        "memLimit": 104857600,
+        "limitAmount": 20,
+        "type": "simple",
+        "inputStage": {
+          "stage": "COLLSCAN",
+          "filter": {
+            "$and": [
+              {
+                "alvo_id": {
+                  "$eq": "poi_501"
+                }
+              },
+              {
+                "alvo_tipo": {
+                  "$eq": "POI"
+                }
+              }
+            ]
+          },
+          "direction": "forward"
+        }
+      },
+      "estatisticas": {
+        "nReturned": 20,
+        "totalDocsExamined": 150000,
+        "totalKeysExamined": 0,
+        "executionTimeMillis": 26
+      },
+      "mediana_ms": 24.881,
+      "latencias_ms": [
+        25.55,
+        24.901,
+        24.694,
+        24.254,
+        24.063,
+        24.898,
+        24.153,
+        24.335,
+        24.404,
+        24.802,
+        25.016,
+        24.865,
+        24.855,
+        25.448,
+        24.971,
+        24.356,
+        25.096,
+        26.058,
+        25.307,
+        25.178
+      ]
+    },
+    "com_indice": {
+      "plano": {
+        "stage": "LIMIT",
+        "limitAmount": 20,
+        "inputStage": {
+          "stage": "FETCH",
+          "inputStage": {
+            "stage": "IXSCAN",
+            "keyPattern": {
+              "alvo_tipo": 1,
+              "alvo_id": 1,
+              "criado_em": -1
+            },
+            "indexName": "idx_reviews_alvo_data",
+            "isMultiKey": false,
+            "multiKeyPaths": {
+              "alvo_tipo": [],
+              "alvo_id": [],
+              "criado_em": []
+            },
+            "isUnique": false,
+            "isSparse": false,
+            "isPartial": false,
+            "indexVersion": 2,
+            "direction": "forward",
+            "indexBounds": {
+              "alvo_tipo": [
+                "[\"POI\", \"POI\"]"
+              ],
+              "alvo_id": [
+                "[\"poi_501\", \"poi_501\"]"
+              ],
+              "criado_em": [
+                "[MaxKey, MinKey]"
+              ]
+            }
+          }
+        }
+      },
+      "estatisticas": {
+        "nReturned": 20,
+        "totalDocsExamined": 20,
+        "totalKeysExamined": 20,
+        "executionTimeMillis": 0
+      },
+      "mediana_ms": 0.417,
+      "latencias_ms": [
+        0.624,
+        0.683,
+        0.818,
+        0.838,
+        0.771,
+        0.48,
+        0.461,
+        0.386,
+        0.418,
+        0.381,
+        0.4,
+        0.38,
+        0.417,
+        0.371,
+        0.384,
+        0.399,
+        0.389,
+        0.388,
+        0.542,
+        0.506
+      ]
+    }
+  },
+  "qdrant": {
+    "versao": "1.14.1",
+    "total": 25000,
+    "dimensoes": 384,
+    "vetores_indexados_sem": 0,
+    "vetores_indexados": 25000,
+    "dados": "Vetores sintéticos com seed 42, obtidos por perturbação dos embeddings de 60 textos turísticos; não são embeddings de POIs reais.",
+    "consultas": [
+      "O que visitar: museus de arte em Porto?",
+      "O que visitar: monumentos históricos em Porto?",
+      "O que visitar: restaurantes tradicionais em Porto?",
+      "O que visitar: praias tranquilas em Porto?",
+      "O que visitar: jardins e parques em Porto?",
+      "O que visitar: mercados locais em Porto?",
+      "O que visitar: museus de arte em Braga?",
+      "O que visitar: monumentos históricos em Braga?",
+      "O que visitar: restaurantes tradicionais em Braga?",
+      "O que visitar: praias tranquilas em Braga?",
+      "O que visitar: jardins e parques em Braga?",
+      "O que visitar: mercados locais em Braga?",
+      "O que visitar: museus de arte em Lisboa?",
+      "O que visitar: monumentos históricos em Lisboa?",
+      "O que visitar: restaurantes tradicionais em Lisboa?",
+      "O que visitar: praias tranquilas em Lisboa?",
+      "O que visitar: jardins e parques em Lisboa?",
+      "O que visitar: mercados locais em Lisboa?",
+      "O que visitar: museus de arte em Coimbra?",
+      "O que visitar: monumentos históricos em Coimbra?"
+    ],
+    "configuracao": {
+      "m": 16,
+      "ef_construct": 100,
+      "hnsw_ef": 64,
+      "full_scan_threshold_kb": 1000
+    },
+    "sem_indice": {
+      "mediana_ms": 2.983,
+      "latencias_ms": [
+        3.718,
+        3.607,
+        3.048,
+        2.731,
+        3.86,
+        3.082,
+        2.706,
+        3.391,
+        2.884,
+        4.583,
+        2.459,
+        2.54,
+        2.94,
+        2.509,
+        3.924,
+        3.531,
+        2.345,
+        2.4,
+        3.026,
+        2.541
+      ]
+    },
+    "com_indice": {
+      "mediana_ms": 5.738,
+      "latencias_ms": [
+        6.149,
+        7.21,
+        6.265,
+        5.844,
+        7.34,
+        6.754,
+        5.951,
+        5.89,
+        6.183,
+        5.146,
+        4.662,
+        5.393,
+        4.507,
+        6.304,
+        4.754,
+        5.035,
+        4.466,
+        4.265,
+        4.51,
+        5.632
+      ],
+      "recall_at_10": 1.0
+    }
+  }
+}

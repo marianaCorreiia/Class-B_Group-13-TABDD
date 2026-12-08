@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#174b3a">
   <title>Rota | Explorar Portugal</title>
-  <link rel="stylesheet" href="/styles.css?v=10">
+  <link rel="stylesheet" href="/styles.css?v=11">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Rota, início"><span class="brand-mark">R</span><span>rota<span class="brand-period">.</span></span></a>
     <div class="topbar-actions">
-      <span class="topbar-note">GUIA LOCAL <span class="status-dot" id="api-status-dot"></span><span id="api-status">A ligar</span></span>
+      <span class="topbar-note">GUIA LOCAL</span>
       <a class="admin-action admin-action-small" id="admin-nav" href="/admin.html" hidden>Gerir destinos e lugares</a>
       <a class="account-link" id="account-link" href="/login.html">Entrar / Registar</a>
     </div>
@@ -30,7 +30,6 @@
         <div class="mode-switch" role="tablist" aria-label="Modo de exploração">
           <button class="mode-button is-active" id="mode-destination" type="button" role="tab" aria-selected="true">Por destino</button>
           <button class="mode-button" id="mode-nearby" type="button" role="tab" aria-selected="false">Perto de mim</button>
-          <button class="mode-button" id="mode-recommendations" type="button" role="tab" aria-selected="false" hidden>Para mim</button>
         </div>
 
         <form id="destination-form" class="filter-form">
@@ -40,15 +39,6 @@
           <label class="field">Tipo
             <select id="type-select">
               <option value="">Todos</option>
-              <option value="monumento">Monumento</option>
-              <option value="livraria">Livraria</option>
-              <option value="mercado">Mercado</option>
-              <option value="museu">Museu</option>
-              <option value="restaurante">Restaurante</option>
-              <option value="jardim">Jardim</option>
-              <option value="parque">Parque</option>
-              <option value="sala de concertos">Sala de concertos</option>
-              <option value="café">Café</option>
             </select>
           </label>
           <label class="field field-wide">Pesquisar
@@ -75,15 +65,6 @@
           <label class="field">Tipo
             <select id="nearby-type-select">
               <option value="">Todos</option>
-              <option value="monumento">Monumento</option>
-              <option value="livraria">Livraria</option>
-              <option value="mercado">Mercado</option>
-              <option value="museu">Museu</option>
-              <option value="restaurante">Restaurante</option>
-              <option value="jardim">Jardim</option>
-              <option value="parque">Parque</option>
-              <option value="sala de concertos">Sala de concertos</option>
-              <option value="café">Café</option>
             </select>
           </label>
           <button class="search-button" type="submit"><span aria-hidden="true">⌕</span> Procurar perto</button>
@@ -137,7 +118,7 @@
   </main>
 
   <footer><span>ROTA · SMART TOURISM</span><span>Dados servidos pelo MongoDB</span></footer>
-  <script src="/api.js" defer></script>
-  <script src="/app.js?v=11" defer></script>
+  <script src="/api.js?v=2" defer></script>
+  <script src="/app.js?v=14" defer></script>
 </body>
 </html>

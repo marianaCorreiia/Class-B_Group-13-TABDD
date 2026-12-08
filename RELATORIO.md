@@ -10,11 +10,11 @@
 
 O projeto Rota é uma prova de conceito de uma plataforma turística baseada em persistência poliglota. Um backend Python integra PostgreSQL, MongoDB e Qdrant: o primeiro guarda dados relacionais de utilizadores, o segundo conteúdo turístico e reviews, e o terceiro embeddings de pontos de interesse para pesquisa semântica e recomendações. A interface permite explorar destinos, consultar locais por proximidade e interagir com a conta.
 
-Foram avaliados três cenários de indexação relacionados com a aplicação. Em dados sintéticos e bases isoladas, os índices reduziram a mediana observada na consulta do histórico e na consulta de reviews; no cenário vetorial ensaiado, o HNSW manteve recall@10 de 1,00 mas não reduziu a mediana. Estes resultados dependem do conjunto de dados e do ambiente de teste e não constituem garantias gerais de desempenho.
+Em 8 de dezembro de 2026, a aplicação disponibilizava 19 locais e 44 reviews de locais. Foram medidas leituras da API e comparados índices PostgreSQL e MongoDB em cópias isoladas de dados existentes. No ensaio vetorial com os locais da aplicação, a pesquisa aproximada obteve recall@10 de 1,00, mas uma mediana superior à da pesquisa exata. Estes resultados descrevem apenas as condições observadas e não demonstram o desempenho sob carga de produção.
 
 ## 1. Objetivo e tecnologias
 
-A aplicação Rota permite explorar destinos e pontos de interesse (POIs), pesquisar por linguagem natural, obter recomendações e guardar atividade. Usa Python/FastAPI, uma interface web, PostgreSQL, MongoDB e Qdrant. A distribuição das responsabilidades segue as características das operações, em vez de guardar todos os dados no mesmo sistema.
+A aplicação Rota permite explorar destinos e pontos de interesse (POIs), pesquisar por linguagem natural e guardar atividade; a API também permite obter recomendações. Usa Python/FastAPI, uma interface web, PostgreSQL, MongoDB e Qdrant. A distribuição das responsabilidades segue as características das operações, em vez de guardar todos os dados no mesmo sistema.
 
 ## 2. Modelação e arquitetura
 
@@ -42,9 +42,9 @@ As chaves primárias impedem duplicação das associações, a chave única do e
 
 ### 2.2 Modelo documental e geográfico: MongoDB
 
-As coleções principais são `destinos`, `pois`, `reviews` e `poi_capas`. Um destino tem identificação, nome, país e um centro geográfico; um POI referencia logicamente o destino e contém nome, tipo, descrição e localização. Os pontos geográficos usam GeoJSON com coordenadas pela ordem **longitude, latitude**, permitindo pesquisas por proximidade com índices `2dsphere`. Os validadores e índices encontram-se em [mongo/schema.js](mongo/schema.js).
+As coleções principais são `destinos`, `pois`, `reviews`, `poi_capas` e `tipos_poi`. Esta última guarda os tipos criados pelos administradores, independentemente de já existirem lugares desse tipo. Um destino tem identificação, nome, país e um centro geográfico; um POI referencia logicamente o destino e contém nome, tipo, descrição e localização. Os pontos geográficos usam GeoJSON com coordenadas pela ordem **longitude, latitude**, permitindo pesquisas por proximidade com índices `2dsphere`. Os validadores e índices encontram-se em [mongo/schema.js](mongo/schema.js).
 
-As reviews de destinos e POIs usam a mesma coleção, distinguindo o alvo por `alvo_tipo` e `alvo_id` — uma forma de modelação polimórfica. São documentos separados, evitando que todas as reviews cresçam dentro do documento do alvo. O destino ou POI guarda a média, o número e um subconjunto de reviews recentes: os padrões *computed* e *subset* reduzem trabalho em leituras de detalhe, mas exigem manutenção em cada alteração. O nome do autor é uma cópia local (*extended reference*): facilita a leitura sem consulta ao PostgreSQL, mas pode ficar diferente do nome atual do perfil.
+As reviews de destinos e POIs usam a mesma coleção, distinguindo o alvo por `alvo_tipo` e `alvo_id` — uma forma de modelação polimórfica. São documentos separados, evitando que todas as reviews cresçam dentro do documento do alvo. O destino ou POI guarda a média, o número e um subconjunto de reviews recentes: os padrões *computed* e *subset* reduzem trabalho em leituras de detalhe, mas exigem manutenção em cada alteração. O nome do autor é uma cópia local (*extended reference*). A listagem de reviews consulta os nomes atuais no PostgreSQL numa única operação; o MongoDB e o subconjunto `reviews_recentes` conservam a cópia original.
 
 As capas são documentos binários separados, associados pelo ID do POI, para não transferir imagens juntamente com as listagens. Os índices compostos apoiam, entre outros acessos, a listagem de reviews por alvo e data. Índices aceleram determinadas leituras, mas ocupam espaço e acrescentam trabalho às escritas.
 
@@ -52,7 +52,7 @@ As capas são documentos binários separados, associados pelo ID do POI, para n�
 
 A coleção `pois` guarda um vetor de 384 dimensões por POI e um payload com `poi_id`, `destino_id`, `tipo`, categorias, localização e metadados da geração. O ID do ponto é derivado deterministicamente do ID MongoDB com UUID5. O Qdrant calcula a similaridade e devolve IDs e scores; a API obtém depois os dados atuais dos locais no MongoDB. O payload permite restringir a consulta por destino e tipo, embora não substitua o documento turístico principal.
 
-O modelo `paraphrase-multilingual-MiniLM-L12-v2` produz vetores normalizados de 384 dimensões. Foi escolhido para pesquisar texto em português sem treinar um modelo de raiz. O texto de cada POI inclui nome, tipo, destino, categorias e descrição. Após alterações diretas ao MongoDB é necessária a sincronização: `iniciar.sh` compara o hash do texto e a identificação do modelo com o Qdrant e recalcula apenas os embeddings novos ou alterados. Alterações apenas ao payload são atualizadas sem recalcular o vetor. É possível forçar uma reconstrução completa com `--reindexar`; a sincronização não é automática durante escritas diretas e não deve correr em simultâneo com alterações de POIs.
+O modelo `paraphrase-multilingual-MiniLM-L12-v2` produz vetores normalizados de 384 dimensões. Foi escolhido para pesquisar texto em português sem treinar um modelo de raiz. O texto de cada POI inclui nome, tipo, destino, categorias e descrição. No arranque do backend, com MongoDB e Qdrant configurados, o script de sincronização compara o hash do texto e a identificação do modelo com o Qdrant e recalcula apenas os embeddings novos ou alterados. Alterações apenas ao payload são atualizadas sem recalcular o vetor. É possível forçar uma reconstrução completa com `--reindexar`; alterações diretas ao MongoDB enquanto a aplicação está ligada não são sincronizadas em tempo real. A carga não deve correr em simultâneo com alterações de POIs.
 
 ### 2.4 Consistência e evolução da proposta
 
@@ -60,17 +60,17 @@ As reviews separadas evitam um array de crescimento ilimitado; os agregados faci
 
 O MongoDB suporta dados geográficos GeoJSON; os POIs são pesquisados por coordenadas e raio. O histórico relacional permite filtrar e ordenar atividade por utilizador. Os índices usados nestes acessos têm custo em espaço e em manutenção durante escritas.
 
-Durante o desenvolvimento, a proposta inicial foi revista: o Qdrant passou a indexar apenas POIs, em vez de também indexar destinos, e a aplicação passou a permitir várias reviews de um utilizador ao mesmo alvo. O nome na review mantém-se como uma cópia no momento da publicação. Estas são decisões de desenvolvimento; a sua relação com o feedback da semana 9 deve ser confirmada pelo grupo.
+Durante o desenvolvimento, a proposta inicial foi revista: o Qdrant passou a indexar apenas POIs, em vez de também indexar destinos, e a aplicação passou a permitir várias reviews de um utilizador ao mesmo alvo. A listagem usa o nome atual do PostgreSQL, mantendo a cópia original no MongoDB. Estas são decisões de desenvolvimento; a sua relação com o feedback da semana 9 deve ser confirmada pelo grupo.
 
 Redis foi considerado como hipótese de cache, mas não está implementado. A sua utilização não é necessária para cumprir a escolha dos três paradigmas adotados; seria uma evolução a avaliar perante medições que justifiquem o custo adicional de infraestrutura e de invalidação.
 
 ## 3. Funcionalidades e integrações
 
 - **Informação e geografia:** listagem de destinos e POIs, detalhe, filtro e pesquisa por proximidade.
-- **Perfil:** registo, sessão, edição dos dados, preferências e pesos, favoritos e histórico. A interface também permite guardar e remover destinos favoritos.
-- **Reviews:** criar, consultar e eliminar as próprias reviews de destinos e POIs. O nome guardado numa review é uma cópia no momento da publicação; editar o perfil não altera essa cópia.
+- **Perfil:** registo, sessão, edição dos dados, lugares favoritos, reviews e histórico. As preferências, os pesos e a gestão de favoritos e reviews de destinos continuam disponíveis através da API.
+- **Reviews:** criar, consultar e eliminar as próprias reviews de destinos e POIs. A listagem mostra o nome atual do autor; a cópia guardada no MongoDB não é alterada ao editar o perfil.
 - **Pesquisa semântica:** a barra com texto gera um embedding, consulta o Qdrant e completa os resultados com os documentos atuais do MongoDB. O PostgreSQL regista a pesquisa quando há sessão. Selecionar um destino ou tipo aplica o respetivo filtro exato; mencionar uma cidade ou categoria no texto não garante esse filtro. A ordenação por similaridade pode incluir locais de outros tipos.
-- **Recomendações:** para um utilizador autenticado, usam-se POIs com avaliações 4 ou 5 e o Qdrant para encontrar semelhantes, excluindo os já avaliados. Sem reviews positivas, usam-se até três preferências de maior peso. Sem essas entradas, a lista pode ficar vazia.
+- **Recomendações pela API:** para um utilizador autenticado, usam-se POIs com avaliações 4 ou 5 e o Qdrant para encontrar semelhantes, excluindo os já avaliados. Sem reviews positivas, usam-se até três preferências de maior peso. Sem essas entradas, a lista pode ficar vazia.
 
 Exemplos distintos de integração: favoritos (validação do alvo no MongoDB e persistência no PostgreSQL), reviews (conta e histórico PostgreSQL e conteúdo MongoDB), pesquisa (Qdrant e MongoDB, com histórico opcional no PostgreSQL) e recomendações (as três bases). As operações e os endpoints estão descritos no [README](README.md).
 
@@ -83,115 +83,113 @@ Exemplos distintos de integração: favoritos (validação do alvo no MongoDB e 
 
 O frontend é uma prova de conceito funcional, não o objeto principal da avaliação. A seleção de um resultado destaca-o e apresenta os seus detalhes e mapa; a cor de seleção não representa o score de similaridade. Os principais endpoints são `GET /api/destinations`, `GET /api/pois`, `GET /api/pois/near`, `GET /api/search` e `GET /api/me/recommendations`, além das rotas de conta, favoritos e reviews.
 
-O seed do modo local inclui 17 locais reais do Porto com coordenadas e descrições para demonstração; nomes e coordenadas dos 13 locais acrescentados foram verificados em Wikidata. Os dados sintéticos dos benchmarks são separados e não são apresentados como locais ou interações reais.
+O seed do modo local inclui 17 locais do Porto com coordenadas e descrições para demonstração; nomes e coordenadas dos 13 locais acrescentados foram verificados em Wikidata. Os dados existentes na aplicação podem ser diferentes dos do seed, pois os locais podem ser adicionados, alterados ou removidos.
 
-## 4. Avaliação experimental dos índices
+Em 8 de dezembro de 2026 foram adicionadas à base da aplicação duas reviews fictícias identificadas como «DEMONSTRAÇÃO» em cada um dos 18 POIs então disponíveis, com notas 4 e 5, usando a conta autenticada. Essas 36 reviews não representam visitas nem opiniões reais; afetam as médias e, para essa conta, a exclusão de locais já avaliados nas recomendações.
 
-Medições de 7 de dezembro de 2026 em containers locais **dedicados**, sem alterar as bases da aplicação. Os dados são sintéticos. Em cada série foram feitas 20 medições após uma consulta de aquecimento; indicam-se medianas observadas pelo cliente, incluindo comunicação com o container. A cache não foi controlada. Os planos e todas as latências encontram-se em [resultados_indices.json](resultados_indices.json); o código de geração e execução está em [experiencias_indices.py](experiencias_indices.py).
+## 4. Avaliação com os dados existentes na aplicação
 
-### 4.1 PostgreSQL — histórico recente
+As contagens e medições seguintes foram obtidas em 8 de dezembro de 2026 a partir da aplicação em execução. São uma fotografia do conjunto existente nesse momento, não estimativas de utilização futura. As leituras públicas da API foram anónimas; a leitura do histórico exigiu uma sessão autenticada. Nenhuma destas consultas registou pesquisas no histórico.
 
-Com PostgreSQL 16.16, foram geradas 200 000 atividades, distribuídas uniformemente por 1 000 utilizadores. A query da aplicação seleciona as 50 atividades mais recentes de um utilizador, ordenadas por data e ID. Antes da experiência não existia o índice secundário `(utilizador_id, criado_em DESC)`; a chave primária continuou existente. Após a primeira série foi criado esse índice e executado `ANALYZE`. A equivalência dos resultados antes/depois foi verificada.
+### 4.1 Dados disponíveis
 
-Consulta e índice ensaiados:
+- A API devolveu **2 destinos** e **19 POIs**.
+- As listagens de reviews de cada um dos 19 POIs devolveram **44 reviews** no total. Destas, **36 estavam identificadas como «DEMONSTRAÇÃO»**; as restantes oito não tinham essa marca no comentário. Não foi verificada a autenticidade das restantes.
+- A leitura do histórico da conta autenticada devolveu **39 atividades**, abaixo do limite de 100 pedido. Esta contagem refere-se a uma conta, não ao total de atividades de todos os utilizadores.
+- A coleção Qdrant da aplicação indicava **19 pontos e 17 vetores indexados** no momento da observação. A indexação ocorre em segundo plano; a pesquisa semântica medida devolveu 19 resultados.
 
-```sql
-SELECT atividade_id, tipo, alvo_tipo, alvo_id, termo_pesquisa, criado_em
-FROM historico_atividade
-WHERE utilizador_id = 501
-ORDER BY criado_em DESC, atividade_id DESC
-LIMIT 50;
+As contagens de reviews referem-se apenas aos POIs devolvidos pela API, não incluem eventuais reviews de destinos e podem mudar com a utilização da aplicação. As avaliações de demonstração são dados existentes na aplicação, mas não devem ser interpretadas como satisfação de visitantes reais.
 
-CREATE INDEX idx_hist_user_data
-ON historico_atividade (utilizador_id, criado_em DESC);
-```
+### 4.2 Leituras através da API
 
-| Condição | Plano observado | Mediana cliente |
-|---|---|---:|
-| Sem índice secundário | `Seq Scan`, ordenação e `Gather Merge` | 5,199 ms |
-| Com índice | `Index Scan` e `Incremental Sort` | 0,326 ms |
+As medições foram sequenciais, feitas no cliente com HTTP local e sem sessão: uma chamada de aquecimento antes de cada série, seguida de dez repetições por operação, exceto cinco na pesquisa semântica. Indica-se a mediana das latências, incluindo API, comunicação com as bases e processamento da resposta; a cache não foi controlada.
 
-O índice permite localizar as linhas do utilizador pela primeira coluna e ler por data. Continua a existir uma ordenação incremental para a ordenação adicional por ID. O benefício depende do volume, da seletividade, das estatísticas e do custo das escritas.
+| Operação | Parâmetros | Resultados | Repetições | Mediana |
+|---|---|---:|---:|---:|
+| Listagem de POIs | `GET /api/pois`, limite 100 | 19 | 10 | 55,440 ms |
+| POIs por proximidade | `GET /api/pois/near`, latitude 41,1496, longitude -8,6109, raio 2 000 m | 14 | 10 | 54,608 ms |
+| Reviews de um POI | `GET /api/reviews`, Torre dos Clérigos, limite 50 | 3 | 10 | 311,731 ms |
+| Pesquisa semântica | `GET /api/search`, «jardim botânico no Porto», limite 20 | 19 | 5 | 76,371 ms |
 
-### 4.2 MongoDB — reviews por POI
+A listagem e a proximidade usam o MongoDB; as reviews podem também envolver o PostgreSQL para obter nomes atuais, consoante a versão e configuração do backend. A pesquisa semântica inclui a geração do embedding e consultas ao Qdrant e ao MongoDB. Assim, os tempos são **ponta a ponta**, não tempos isolados das bases, e as operações não são diretamente comparáveis entre si.
 
-Com MongoDB 7.0.48 foram geradas 150 000 reviews, 150 por alvo. A query procura o tipo e o ID do POI, ordena por data descendente e limita a 20 resultados. A primeira série foi executada sem o índice secundário; depois foi criado `{alvo_tipo: 1, alvo_id: 1, criado_em: -1}`. O índice `_id` manteve-se. A equivalência dos documentos devolvidos antes/depois foi verificada.
+### 4.3 PostgreSQL — índice de histórico com dados da aplicação
 
-Consulta e índice ensaiados:
+As 39 atividades devolvidas para a conta autenticada foram copiadas para uma tabela de teste num PostgreSQL 16.16 local e descartável. A cópia continha apenas o histórico dessa conta e o respetivo ID de utilizador foi substituído por um valor comum; a base da aplicação não foi alterada. A tabela de teste reproduziu as colunas usadas na consulta e a chave primária, não todo o esquema nem os dados dos restantes utilizadores.
 
-```javascript
-db.reviews.find({ alvo_tipo: "POI", alvo_id: "poi_501" })
-  .sort({ criado_em: -1 }).limit(20);
-db.reviews.createIndex({ alvo_tipo: 1, alvo_id: 1, criado_em: -1 });
-```
+Foi medida a consulta da aplicação que filtra por utilizador, ordena por `criado_em` e `atividade_id` descendentes e devolve até 50 atividades. Após a primeira série foi criado na cópia o índice `(utilizador_id, criado_em DESC)` definido em [postgresql/create_indexes.sql](postgresql/create_indexes.sql), seguido de `ANALYZE`. Em cada série foram feitas 30 medições após uma chamada de aquecimento; indica-se a mediana observada pelo cliente e a cache não foi controlada.
 
-| Condição | Plano | Documentos / chaves examinados | Mediana cliente |
+| Condição | Plano observado | Resultados | Mediana cliente |
 |---|---|---:|---:|
-| Sem índice secundário | `COLLSCAN` + `SORT` | 150 000 / 0 | 30,978 ms |
-| Com índice composto | `IXSCAN` + `FETCH` | 20 / 20 | 0,424 ms |
+| Sem índice secundário | `Seq Scan` + `Sort` | 39 | 0,560 ms |
+| Com índice, escolha normal do PostgreSQL | `Seq Scan` + `Sort` | 39 | 0,435 ms |
+| Com índice, leitura sequencial desencorajada | `Index Scan` + `Incremental Sort` | 39 | 0,410 ms |
 
-As duas igualdades estão no início do índice e a data permite ler pela ordem necessária. Neste conjunto seletivo evitou-se percorrer a coleção inteira. Não se pode extrapolar esta melhoria para coleções pequenas ou filtros pouco seletivos.
+O plano normal continuou a usar leitura sequencial mesmo depois da criação do índice, pelo que a diferença entre as duas primeiras medianas não pode ser atribuída ao seu uso. Com `enable_seqscan = off`, a leitura sequencial foi desencorajada e observou-se um `Index Scan`; a ordenação incremental continuou necessária para a ordenação adicional por ID. O resultado foi equivalente ao da consulta sem índice. As diferenças são pequenas e a ordem das séries, a cache e o ambiente podem influenciá-las; o ensaio não prova um ganho do índice na base original nem noutras cargas.
 
-### 4.3 Qdrant — pesquisa vetorial
+### 4.4 MongoDB — índice de reviews com dados da aplicação
 
-Com Qdrant 1.14.1 foram criados 25 000 vetores de 384 dimensões em coleção dedicada. Foram gerados embeddings de 60 textos turísticos e aplicadas perturbações sintéticas com seed 42. São dados de ensaio, **não embeddings de 25 000 POIs reais**. Foram usadas 20 perguntas também codificadas pelo modelo da aplicação.
+Para comparar a mesma consulta com e sem índice, foram copiadas para um MongoDB 7.0.48 local e descartável as **44 reviews** devolvidas pela API para os 19 POIs e dois destinos disponíveis. A cópia usa os campos devolvidos pela API; não se assume que inclua reviews de alvos já removidos ou campos não expostos. A base da aplicação não foi alterada.
 
-Inicialmente, `m=0` e `indexing_threshold=0` desativaram HNSW e a indexação, e foi executada pesquisa exata. Em seguida foi configurado HNSW com `m=16`, `ef_construct=100`, `hnsw_ef=64`, limiar de indexação e limiar de pesquisa completa de 1 000 KB. A contagem de vetores indexados passou de zero para 25 000 antes da segunda série, que usou pesquisa aproximada.
+Foi selecionada a consulta de reviews da Torre dos Clérigos, com filtro por `alvo_tipo` e `alvo_id`, ordenação por `criado_em` descendente e limite 20. A primeira série não tinha índice secundário; antes da segunda foi criado na cópia o índice `{alvo_tipo: 1, alvo_id: 1, criado_em: -1}` definido em [mongo/schema.js](mongo/schema.js). Em cada série foram feitas 30 medições após uma chamada de aquecimento; a mediana é observada pelo cliente e a cache não foi controlada.
 
-A operação medida foi `query_points` para os 10 vetores mais próximos de cada pergunta. O recall@10 compara os IDs devolvidos pela pesquisa aproximada com os 10 resultados da pesquisa exata para a mesma pergunta. O procedimento e os parâmetros são reproduzíveis no script referido acima.
+| Condição | Plano observado | Documentos / chaves examinados | Resultados | Mediana cliente |
+|---|---|---:|---:|---:|
+| Sem índice secundário | `COLLSCAN` + `SORT` | 44 / 0 | 3 | 0,976 ms |
+| Com índice composto | `IXSCAN` + `FETCH` | 3 / 3 | 3 | 0,752 ms |
+
+As duas séries devolveram as mesmas três reviews. Neste conjunto pequeno, o índice reduziu os documentos examinados de 44 para 3 e a mediana observada foi inferior em 0,224 ms. A diferença é pequena e depende do ambiente e da cache; não permite prever o ganho na base da aplicação nem sob carga. Os planos foram recolhidos na cópia, não na base original.
+
+### 4.5 Pesquisa vetorial com os POIs da aplicação
+
+Os 19 POIs foram lidos da API, codificados pelo modelo da aplicação e copiados para uma coleção de teste num Qdrant 1.14.1 local e separado. A coleção da aplicação não foi alterada. Foram usadas dez perguntas e três medições por pergunta, com uma consulta de aquecimento antes de cada série. As medianas são observadas pelo cliente e incluem comunicação local; a cache não foi controlada.
+
+A primeira série usou pesquisa exata numa coleção sem HNSW. Depois foi configurado HNSW com `m=16`, `ef_construct=100`, `hnsw_ef=64` e limiares de indexação e de pesquisa completa de 10 KB; os 19 vetores estavam indexados antes da segunda série, que permitia pesquisa aproximada.
 
 | Condição | Mediana cliente | Recall@10 face à pesquisa exata |
 |---|---:|---:|
-| Sem HNSW, pesquisa exata | 3,088 ms | Referência |
-| HNSW, pesquisa aproximada | 4,392 ms | 1,00 |
+| Sem HNSW, pesquisa exata | 2,678 ms | Referência |
+| Após indexação, pesquisa aproximada | 4,197 ms | 1,00 |
 
-Neste ensaio, o índice **não foi mais rápido**; o volume, a segmentação, os parâmetros e o overhead da consulta podem limitar o benefício. O recall foi 1,00 nas 20 perguntas, não uma garantia geral. O conjunto sintético e os resultados não substituem uma avaliação com embeddings e consultas reais. Após adicionar 13 locais reais do Porto, a coleção da aplicação tinha 17 pontos; inicialmente o Qdrant indicava zero vetores indexados nessa coleção pequena, embora a pesquisa funcionasse. Continua a ser necessário preparar mais dados apropriados para demonstrar a aplicação em volume.
+O recall@10 mede a proporção dos dez resultados exatos também devolvidos na pesquisa aproximada, não a relevância turística dos resultados. Neste ensaio a segunda série teve uma mediana superior; isso não prova que o índice seja sempre mais lento. Apesar de os vetores estarem indexados, o Qdrant pode escolher pesquisa completa numa consulta, pelo que não se afirma que todas tenham percorrido HNSW. A dimensão reduzida do conjunto, os limiares e o overhead local limitam a comparação.
 
-#### Ensaio complementar com os 17 POIs reais
+### 4.6 Reprodução e limitações
 
-Os 17 POIs foram lidos da API e os seus embeddings calculados pelo modelo da aplicação numa coleção local **separada**. Foram feitas 10 perguntas, três medições por pergunta, com uma consulta de aquecimento antes de cada série. As medianas observadas pelo cliente foram **2,494 ms** para pesquisa exata sem HNSW e **3,772 ms** após indexação; o recall@10 foi **1,00**. Os 17 vetores foram efetivamente indexados na coleção de teste.
-
-Para permitir a construção de HNSW num conjunto tão pequeno, o limiar de indexação e o limiar de pesquisa completa foram reduzidos para 10 KB nessa coleção. A experiência não alterou a coleção da aplicação. Os resultados estão em [qdrant/resultados_pois_reais.json](qdrant/resultados_pois_reais.json) e o procedimento em [qdrant/experiencia_pois_reais.py](qdrant/experiencia_pois_reais.py). O índice não ajudou neste ensaio, mas a comparação direta com os 25 000 vetores anteriores não isola apenas o volume: os dados, consultas e parâmetros também diferem.
-
-Posteriormente, em 7 de dezembro, a coleção da aplicação foi reconfigurada para `m=16`, `ef_construct=100`, limiares de indexação e pesquisa completa de 10 KB e um segmento alvo. O Qdrant passou a indicar **17 pontos e 17 vetores indexados**, sem alteração dos IDs. A pesquisa «jardim botânico no Porto», filtrada para o Porto, devolveu os mesmos três primeiros locais antes e depois. A indexação ocorre em segundo plano; com outros dados ou segmentação, os pontos podem não ficar todos indexados imediatamente. A escolha de limiares baixos serve para demonstrar o índice com poucos dados e não garante melhor desempenho; o Qdrant pode escolher uma pesquisa completa conforme a consulta e os dados.
-
-### 4.4 Reprodução e limitações
-
-Usar apenas bases descartáveis: o script cria schemas, bases e coleções de teste e não os remove. Fornecer explicitamente URLs de PostgreSQL, MongoDB e Qdrant **dedicados**, e um ficheiro de saída:
+Os resultados agregados das medições PostgreSQL e MongoDB encontram-se em [resultados_indices_dados_app_2026-12-08.json](resultados_indices_dados_app_2026-12-08.json), sem conteúdos do histórico ou das reviews. O procedimento e as latências do ensaio vetorial estão em [qdrant/experiencia_pois_reais.py](qdrant/experiencia_pois_reais.py) e [qdrant/resultados_pois_reais_2026-12-08_1220.json](qdrant/resultados_pois_reais_2026-12-08_1220.json). Para repetir o ensaio vetorial, disponibilizar a API e um Qdrant **dedicado a testes**, ambos em URLs locais, e indicar um ficheiro de saída:
 
 ```bash
-.venv/bin/python experiencias_indices.py \
-  --postgres 'postgresql://UTILIZADOR:PASSWORD@127.0.0.1:PORTA/BASE_TESTE' \
-  --mongo 'mongodb://127.0.0.1:PORTA' \
-  --qdrant 'http://127.0.0.1:PORTA' \
-  --output resultados_indices.json
+.venv/bin/python qdrant/experiencia_pois_reais.py \
+  --api http://127.0.0.1:8000 \
+  --qdrant http://127.0.0.1:PORTA_TESTE \
+  --output qdrant/resultados_pois_teste.json
 ```
 
-As URLs de teste utilizadas para esta medição não são configurações para a base real. O modelo tem de estar disponível localmente ou ser descarregado na primeira utilização. As comparações usam dados, consultas e parâmetros iguais em cada par; os tempos dependem do hardware, da cache, do Docker e da concorrência. Para melhorar a representatividade, repetir com dados de demonstração adequados e medir várias distribuições e volumes.
+O script cria uma coleção no Qdrant de teste e não a remove. O modelo tem de estar disponível localmente ou ser descarregado na primeira utilização. Os tempos dependem do hardware, da cache, da rede, do Docker e da concorrência; as poucas repetições não permitem caracterizar latências extremas nem carga concorrente.
 
-Para reprodução da aplicação por outros elementos, o modo local descrito no [README](README.md) prepara containers separados e um seed com 17 POIs reais do Porto. As credenciais são geradas localmente e os volumes são persistentes; o seed não repõe locais apagados após a primeira inicialização. Esse conjunto de demonstração não substitui os dados sintéticos de maior volume usados nas experiências acima.
+Para reprodução da aplicação por outros elementos, o modo local descrito no [README](README.md) prepara containers separados e um seed com 17 POIs do Porto. As credenciais são geradas localmente e os volumes são persistentes; o seed não repõe locais apagados após a primeira inicialização. Os dados disponíveis noutro ambiente podem ser diferentes dos medidos aqui.
 
 ## 5. Validação
 
-Foram executados 55 testes backend numa cópia isolada, incluindo testes de integração com PostgreSQL, MongoDB e Qdrant de teste. Foram verificadas a criação e reutilização de credenciais sintéticas, a preservação de alterações ao seed, a autenticação às bases e uma transação MongoDB. O lançador foi exercitado com um caminho alternativo para credenciais de teste; um segundo arranque preservou os dados e não recalculou embeddings. O comando normal deve ainda ser confirmado por outro elemento do grupo, como indicado no [README](README.md).
+Foram executados 55 testes backend numa cópia isolada, incluindo testes de integração com PostgreSQL, MongoDB e Qdrant de teste. Foram verificadas a criação e reutilização de credenciais de teste, a preservação de alterações ao seed, a autenticação às bases e uma transação MongoDB. O lançador foi exercitado com um caminho alternativo para credenciais de teste; um segundo arranque preservou os dados e não recalculou embeddings. O comando normal deve ainda ser confirmado por outro elemento do grupo, como indicado no [README](README.md).
 
-A interface do perfil foi exercitada num navegador com API simulada: edição de dados, preferências, favoritos e reviews de destinos. Foi também testada uma pesquisa com o modelo real e dois POIs sintéticos: “Museus para visitar no Porto” ordenou o exemplo do Porto à frente do de Braga; o filtro de Porto devolveu apenas o primeiro. Num ambiente isolado com os 17 POIs, “jardim botânico no Porto” devolveu o Jardim Botânico do Porto em primeiro lugar. Estes exemplos não provam a qualidade para todas as pesquisas.
+A interface do perfil foi exercitada num navegador com API simulada. Num ambiente isolado com os 17 POIs do seed, «jardim botânico no Porto» devolveu o Jardim Botânico do Porto em primeiro lugar. Este exemplo não prova a qualidade para todas as pesquisas.
 
 Na validação da carga incremental, com MongoDB e Qdrant de teste e um gerador de vetores simulado, a primeira carga gerou dois vetores e a segunda não gerou nenhum. Após acrescentar um POI, alterar o texto de outro e mudar apenas a localização de um terceiro, foram gerados dois vetores e atualizado um payload. Foram também testadas alterações ao identificador do modelo e a reconstrução forçada. Isto comprova as operações evitadas nesse teste, não uma redução de tempo medida em produção.
 
-É necessário validar ainda a demonstração completa no ambiente final, incluindo configuração, dados reais, imagens e disponibilidade das bases. Não se assume que as bases da equipa já tenham sido carregadas com o volume sintético do benchmark.
+A autenticação e a leitura do histórico da conta foram verificadas na aplicação durante a recolha dos dados. É necessário validar ainda a demonstração completa com o grupo no ambiente final, incluindo configuração, imagens e disponibilidade das bases.
 
 ## 6. Limitações e trabalho futuro
 
-- Os 17 POIs do seed são suficientes para demonstrar funcionalidades, mas não representam por si só uma carga de produção. As experiências de volume usam dados sintéticos, cujas distribuições devem ser revistas perante dados reais.
-- O HNSW foi mais lento nos ensaios apresentados; alterar limiares, volume ou hardware pode produzir outro resultado. Mais testes devem considerar distribuições, concorrência, custos de escrita e métricas de qualidade.
+- Os 19 POIs observados são suficientes para demonstrar funcionalidades, mas não representam por si só uma carga de produção. As 36 reviews marcadas como demonstração não representam opiniões reais.
+- A série de pesquisa aproximada teve maior latência no ensaio apresentado; alterar limiares, volume ou hardware pode produzir outro resultado. Mais testes devem considerar concorrência, custos de escrita e relevância dos resultados.
+- Os ensaios de índices PostgreSQL e MongoDB foram feitos em cópias parciais obtidas pela API, não nas bases originais. A cópia PostgreSQL contém apenas o histórico de uma conta; a cópia MongoDB apenas as reviews dos alvos disponíveis.
 - A similaridade não interpreta automaticamente uma categoria ou cidade como filtro obrigatório. É necessário selecioná-las nos filtros quando se pretende uma restrição exata.
 - As bases não partilham uma transação distribuída. Operações interrompidas podem exigir repetição ou reconciliação; a sincronização incremental não elimina pontos obsoletos sem uma operação explícita.
 - O modo local destina-se a desenvolvimento no próprio computador. A gestão de segredos, autenticação do Qdrant, backups, rede e monitorização exigiriam outra configuração num ambiente de produção.
 
 ## 7. Conclusão
 
-A solução demonstra a integração de modelos relacional, documental/geográfico e vetorial numa aplicação turística. As experiências mostram que a utilidade de um índice depende da consulta, dos dados e das condições de execução: os índices relacionais e documentais melhoraram as medições apresentadas, enquanto o HNSW não trouxe ganho temporal nos dois ensaios vetoriais descritos. A principal evolução necessária é validar a demonstração com o grupo e avaliar volumes e cargas mais representativos.
+A solução demonstra a integração de modelos relacional, documental/geográfico e vetorial numa aplicação turística. No histórico copiado, o PostgreSQL escolheu uma leitura sequencial mesmo com o índice; ao desencorajá-la, usou o índice, sem que as pequenas diferenças de latência permitam concluir um ganho geral. Nas reviews copiadas, o índice MongoDB reduziu os documentos examinados e a mediana observada. A pesquisa aproximada devolveu os mesmos dez vizinhos da pesquisa exata nas perguntas ensaiadas, mas com maior mediana nessa experiência. É necessário validar a demonstração com o grupo e repetir a avaliação quando existirem mais dados e cargas representativas.
 
 ## 8. Referências
 
@@ -200,4 +198,4 @@ A solução demonstra a integração de modelos relacional, documental/geográfi
 - [Indexação — Qdrant](https://qdrant.tech/documentation/concepts/indexing/).
 - [Modelo paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2).
 - [Wikidata](https://www.wikidata.org/) — consulta de nomes e coordenadas dos locais acrescentados.
-- Código, esquema, procedimentos e resultados disponíveis no [README](README.md), [experiencias_indices.py](experiencias_indices.py), [resultados_indices.json](resultados_indices.json) e [resultados dos POIs](qdrant/resultados_pois_reais.json).
+- Código e esquema no [README](README.md); resultados dos índices PostgreSQL e MongoDB em [resultados_indices_dados_app_2026-12-08.json](resultados_indices_dados_app_2026-12-08.json); procedimento e resultados do ensaio vetorial em [experiencia_pois_reais.py](qdrant/experiencia_pois_reais.py) e [resultados dos POIs](qdrant/resultados_pois_reais_2026-12-08_1220.json).

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#174b3a">
   <title>Rota | Administração</title>
-  <link rel="stylesheet" href="/styles.css?v=9">
+  <link rel="stylesheet" href="/styles.css?v=13">
 </head>
 <body>
   <header class="topbar">
@@ -38,22 +38,20 @@
         <div id="admin-destinations" aria-live="polite">A carregar...</div>
       </section>
       <section class="account profile-card">
+        <h2>Adicionar tipo de ponto de interesse</h2>
+        <form id="poi-type-form" class="account-form">
+          <label class="field">Novo tipo<input name="nome" required maxlength="50" placeholder="Ex.: estádio"></label>
+          <button class="search-button" type="submit">Adicionar tipo</button>
+        </form>
+      </section>
+      <section class="account profile-card">
         <h2>Adicionar ponto de interesse</h2>
         <form id="poi-admin-form" class="account-form">
           <label class="field">Destino<select name="destino_id" id="poi-destination" required></select></label>
           <label class="field">Nome<input name="nome" required maxlength="100"></label>
           <label class="field">Tipo
-            <select name="tipo" required>
+            <select name="tipo" id="poi-type" required>
               <option value="">Seleciona um tipo</option>
-              <option value="monumento">Monumento</option>
-              <option value="livraria">Livraria</option>
-              <option value="mercado">Mercado</option>
-              <option value="museu">Museu</option>
-              <option value="restaurante">Restaurante</option>
-              <option value="jardim">Jardim</option>
-              <option value="parque">Parque</option>
-              <option value="sala de concertos">Sala de concertos</option>
-              <option value="café">Café</option>
             </select>
           </label>
           <label class="field">Descrição<textarea name="descricao" maxlength="2000"></textarea></label>
@@ -67,12 +65,12 @@
         </form>
       </section>
       <section class="account profile-card">
-        <h2>Pontos de interesse existentes</h2>
-        <div id="admin-pois" aria-live="polite">A carregar...</div>
+        <h2 id="admin-pois-title">Pontos de interesse existentes</h2>
+        <div id="admin-pois" role="region" aria-labelledby="admin-pois-title" aria-live="polite" tabindex="0">A carregar...</div>
       </section>
     </div>
   </main>
-  <script src="/api.js" defer></script>
-  <script src="/admin.js?v=6" defer></script>
+  <script src="/api.js?v=2" defer></script>
+  <script src="/admin.js?v=7" defer></script>
 </body>
 </html>

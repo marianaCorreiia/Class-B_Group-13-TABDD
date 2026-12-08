@@ -16,3 +16,14 @@ function sendJson(path, method, data) {
     body: JSON.stringify(data),
   });
 }
+
+function renderPoiTypes(select, types, placeholder, selected = select.value) {
+  const options = [placeholder, ...types].map((type, index) => {
+    const option = document.createElement("option");
+    option.value = index === 0 ? "" : type;
+    option.textContent = index === 0 ? type : type.charAt(0).toUpperCase() + type.slice(1);
+    return option;
+  });
+  select.replaceChildren(...options);
+  select.value = types.includes(selected) ? selected : "";
+}

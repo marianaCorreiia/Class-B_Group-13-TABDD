@@ -8,6 +8,12 @@ from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
 
+TIPOS_POI_INICIAIS = {
+    "monumento", "livraria", "mercado", "museu", "restaurante",
+    "jardim", "parque", "sala de concertos", "café",
+}
+
+
 class MongoMediator:
     def __init__(self, database: Any) -> None:
         self._database = database
@@ -64,6 +70,14 @@ class MongoMediator:
 
     def listar_pois_admin(self) -> list[dict[str, Any]]:
         return [self._document(doc) for doc in self._database.pois.find({}).sort("nome", 1)]
+
+    def listar_tipos_poi(self) -> list[str]:
+        tipos = TIPOS_POI_INICIAIS | set(self._database.tipos_poi.distinct("_id"))
+        tipos.update(self._database.pois.distinct("tipo"))
+        return sorted(tipos, key=str.casefold)
+
+    def criar_tipo_poi(self, nome: str) -> None:
+        self._database.tipos_poi.insert_one({"_id": nome})
 
     def criar_poi(self, destino_id: str, nome: str, tipo: str, descricao: str,
                   latitude: float, longitude: float) -> dict[str, Any] | None:

@@ -1,5 +1,8 @@
+import asyncio
 import os
 import logging
+import subprocess
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -15,8 +18,9 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.dependencies import get_mongo_mediator
+from app.dependencies import get_mongo_mediator, get_postgres_for_reviews
 from app.mediators import MongoMediator
+from app.mediators.postgres_mediator import PostgresMediator
 from app.users import router as users_router
 from app.admin import router as admin_router
 from app.semantic import router as semantic_router
@@ -39,6 +43,14 @@ async def lifespan(application: FastAPI):
     ) if qdrant_url else None
     application.state.qdrant = QdrantMediator(qdrant_client) if qdrant_client else None
     try:
+        if application.state.mongo_client is not None and qdrant_client is not None:
+            logger.info("A sincronizar os POIs com o Qdrant antes do arranque.")
+            await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, str(PROJECT_ROOT / "qdrant" / "carregar_pois.py")],
+                cwd=PROJECT_ROOT,
+                check=True,
+            )
         yield
     finally:
         client = application.state.mongo_client
@@ -96,6 +108,11 @@ def health(request: Request) -> dict[str, str]:
         raise HTTPException(status_code=503, detail="MONGODB_URI não está configurada.")
     client.admin.command("ping")
     return {"status": "ok"}
+
+
+@app.get("/api/poi-types")
+def tipos_poi(mediator: MongoMediator = Depends(get_mongo_mediator)) -> list[str]:
+    return mediator.listar_tipos_poi()
 
 
 @app.get("/api/destinations")
@@ -161,8 +178,19 @@ def reviews(
     alvo_id: str = Query(min_length=1, max_length=64),
     limite: int = Query(default=20, ge=1, le=50),
     mediator: MongoMediator = Depends(get_mongo_mediator),
+    postgres: PostgresMediator | None = Depends(get_postgres_for_reviews),
 ) -> list[dict]:
-    return mediator.reviews_do_alvo(alvo_tipo, alvo_id, limite)
+    resultados = mediator.reviews_do_alvo(alvo_tipo, alvo_id, limite)
+    if not resultados:
+        return resultados
+    if postgres is None:
+        logger.warning("PostgreSQL não configurado; as reviews mostram o nome guardado no MongoDB.")
+        return resultados
+    nomes = postgres.obter_nomes_utilizadores(list({review["utilizador_id"] for review in resultados}))
+    return [
+        {**review, "utilizador_nome": nomes.get(review["utilizador_id"], review.get("utilizador_nome"))}
+        for review in resultados
+    ]
 
 
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

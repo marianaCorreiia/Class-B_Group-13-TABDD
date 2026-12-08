@@ -42,6 +42,25 @@ class UserApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
 
+    def test_tipos_poi_sao_publicos_mas_criacao_exige_administrador(self) -> None:
+        self.mongo.listar_tipos_poi.return_value = ["museu"]
+        response = self.client.get("/api/poi-types")
+        self.assertEqual(response.json(), ["museu"])
+        url = "/api/admin/poi-types"
+        self.assertEqual(self.client.post(url, json={"nome": "Estádio"}).status_code, 401)
+        self.login()
+        self.assertEqual(self.client.post(url, json={"nome": "Estádio"}).status_code, 403)
+        self.mongo.criar_tipo_poi.assert_not_called()
+        self.user["tipo_utilizador"] = "Administrador"
+        response = self.client.post(url, json={"nome": " Estádio "})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json(), {"nome": "estádio"})
+        self.mongo.criar_tipo_poi.assert_called_once_with("estádio")
+        self.assertEqual(self.client.post(url, json={"nome": "  "}).status_code, 422)
+        self.assertEqual(self.client.post(url, json={"nome": "MUSEU"}).status_code, 409)
+        self.mongo.criar_tipo_poi.side_effect = DuplicateKeyError("duplicado")
+        self.assertEqual(self.client.post(url, json={"nome": "estádio"}).status_code, 409)
+
     def test_authentication_and_session_isolation(self) -> None:
         self.assertEqual(self.client.get("/api/me").status_code, 401)
         response = self.client.post(
@@ -161,11 +180,12 @@ class UserApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/me/reviews").status_code, 401)
         self.login()
         self.mongo.reviews_do_perfil.return_value = [
-            {"id": "review_1", "rating": 2, "alvo_nome": "Livraria Lello"},
+            {"id": "review_1", "rating": 2, "alvo_nome": "Livraria Lello", "utilizador_nome": "Nome antigo"},
         ]
         response = self.client.get("/api/me/reviews")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()[0]["rating"], 2)
+        self.assertEqual(response.json()[0]["utilizador_nome"], "Ana")
         self.mongo.reviews_do_perfil.assert_called_once_with(1)
 
     def test_eliminar_review_exige_sessao_e_usa_utilizador_atual(self) -> None:

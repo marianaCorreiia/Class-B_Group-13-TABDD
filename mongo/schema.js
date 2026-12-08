@@ -61,6 +61,15 @@ const validadores = {
       },
     },
   },
+  tipos_poi: {
+    $jsonSchema: {
+      bsonType: "object",
+      required: ["_id"],
+      properties: {
+        _id: { bsonType: "string", minLength: 1, maxLength: 50 },
+      },
+    },
+  },
   poi_capas: {
     $jsonSchema: {
       bsonType: "object",

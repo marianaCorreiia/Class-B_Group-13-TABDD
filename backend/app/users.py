@@ -235,7 +235,10 @@ def reviews_do_perfil(
     utilizador: dict = Depends(utilizador_atual),
     mongo: MongoMediator = Depends(get_mongo_mediator),
 ) -> list[dict]:
-    return mongo.reviews_do_perfil(utilizador["utilizador_id"])
+    return [
+        {**review, "utilizador_nome": utilizador["nome"]}
+        for review in mongo.reviews_do_perfil(utilizador["utilizador_id"])
+    ]
 
 
 @router.delete("/me/reviews/{review_id}")

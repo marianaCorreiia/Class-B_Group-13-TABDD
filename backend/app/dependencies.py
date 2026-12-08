@@ -23,6 +23,13 @@ def get_postgres_mediator() -> Iterator[PostgresMediator]:
         yield PostgresMediator(connection)
 
 
+def get_postgres_for_reviews() -> Iterator[PostgresMediator | None]:
+    if not os.getenv("DATABASE_URL"):
+        yield None
+        return
+    yield from get_postgres_mediator()
+
+
 def get_optional_postgres(request: Request) -> Iterator[PostgresMediator | None]:
     session = request.scope.get("session")
     if session is None or not isinstance(session.get("utilizador_id"), int):

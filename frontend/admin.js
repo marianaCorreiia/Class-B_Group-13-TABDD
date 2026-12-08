@@ -4,6 +4,33 @@ const adminForm = document.querySelector("#destination-admin-form");
 const poiList = document.querySelector("#admin-pois");
 const poiForm = document.querySelector("#poi-admin-form");
 const poiDestination = document.querySelector("#poi-destination");
+const poiTypeForm = document.querySelector("#poi-type-form");
+const poiType = document.querySelector("#poi-type");
+
+poiTypeForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = poiTypeForm.querySelector("button");
+  button.disabled = true;
+  let created;
+  try {
+    created = await sendJson("/api/admin/poi-types", "POST", {
+      nome: new FormData(poiTypeForm).get("nome"),
+    });
+    poiTypeForm.reset();
+  } catch (error) {
+    adminFeedback.textContent = error.message;
+    button.disabled = false;
+    return;
+  }
+  try {
+    renderPoiTypes(poiType, await getJson("/api/poi-types"), "Seleciona um tipo", created.nome);
+    adminFeedback.textContent = "Tipo adicionado e selecionado.";
+  } catch (error) {
+    adminFeedback.textContent = `Tipo adicionado, mas não foi possível atualizar a lista: ${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function validateCover(file) {
   if (file.size > 2 * 1024 * 1024) throw new Error("A imagem não pode ultrapassar 2 MB.");
@@ -214,11 +241,12 @@ poiForm.addEventListener("submit", async (event) => {
 
 async function loadAdmin() {
   try {
-    const [destinations, pois] = await Promise.all([
-      getJson("/api/admin/destinations"), getJson("/api/admin/pois"),
+    const [destinations, pois, types] = await Promise.all([
+      getJson("/api/admin/destinations"), getJson("/api/admin/pois"), getJson("/api/poi-types"),
     ]);
     renderDestinations(destinations);
     renderPois(pois);
+    renderPoiTypes(poiType, types, "Seleciona um tipo");
     document.querySelector("#admin-content").hidden = false;
   } catch (error) {
     if (error.status === 401) {

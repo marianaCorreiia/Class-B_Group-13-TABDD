@@ -22,6 +22,17 @@ class MongoMediatorTests(unittest.TestCase):
         self.database.reviews.find.return_value.sort.return_value.limit.return_value = []
         self.mediator = MongoMediator(self.database)
 
+    def test_tipos_incluem_predefinidos_criados_e_ja_usados(self) -> None:
+        self.database.tipos_poi.distinct.return_value = ["estádio"]
+        self.database.pois.distinct.return_value = ["museu", "teatro"]
+        tipos = self.mediator.listar_tipos_poi()
+        self.assertIn("monumento", tipos)
+        self.assertIn("estádio", tipos)
+        self.assertIn("teatro", tipos)
+        self.assertEqual(tipos.count("museu"), 1)
+        self.mediator.criar_tipo_poi("estádio")
+        self.database.tipos_poi.insert_one.assert_called_once_with({"_id": "estádio"})
+
     def test_pois_filtra_tipo_termo_e_destino(self) -> None:
         cursor = self.database.pois.find.return_value.sort.return_value
         cursor.limit.return_value = [{"_id": "poi_1", "nome": "Museu"}]

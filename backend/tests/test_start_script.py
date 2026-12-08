@@ -39,9 +39,6 @@ printf 'curl %s\\n' "$*" >> "$TEST_LOG"
         self.write_executable(self.bin / "sleep", "#!/bin/sh\nexit 0\n")
         self.write_executable(python, """#!/bin/sh
 printf 'python %s URL=%s KEY=%s\\n' "$*" "$QDRANT_URL" "$QDRANT_API_KEY" >> "$TEST_LOG"
-if [ "$1" = qdrant/carregar_pois.py ] && [ "${INDEX_FAIL:-0}" = 1 ]; then
-    exit 12
-fi
 """)
         self.environment = {
             **os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
@@ -62,7 +59,7 @@ fi
         )
         return result, self.log.read_text().splitlines()
 
-    def test_create_start_or_reuse_then_index_before_backend(self):
+    def test_create_start_or_reuse_then_start_backend(self):
         for state, expected in (("missing", "docker run "), ("exited", "docker start "), ("running", None)):
             with self.subTest(state=state):
                 result, calls = self.run_script(TEST_STATE=state)
@@ -74,9 +71,8 @@ fi
                 else:
                     self.assertEqual(operations, [])
                 python_calls = [line for line in calls if line.startswith("python ")]
-                self.assertEqual(len(python_calls), 2)
-                self.assertTrue(python_calls[0].startswith("python qdrant/carregar_pois.py "))
-                self.assertTrue(python_calls[1].startswith("python -m uvicorn app.main:app "))
+                self.assertEqual(len(python_calls), 1)
+                self.assertTrue(python_calls[0].startswith("python -m uvicorn app.main:app "))
                 self.assertTrue(all("URL=http://127.0.0.1:6333 KEY=" in line for line in python_calls))
                 self.assertNotIn("test-key", "\n".join(calls))
 
@@ -86,7 +82,6 @@ fi
             ({"TEST_IMAGE": "other/image"}, "outra imagem"),
             ({"TEST_PORT": "127.0.0.1:9999"}, "127.0.0.1:6333"),
             ({"NOT_READY": "1"}, "não ficou disponível"),
-            ({"INDEX_FAIL": "1"}, ""),
         ]
         for environment, message in cases:
             with self.subTest(environment=environment):

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from starlette.middleware.sessions import SessionMiddleware
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.dependencies import get_mongo_mediator, get_postgres_mediator, get_qdrant
+from app.dependencies import get_mongo_mediator, get_postgres_for_reviews, get_postgres_mediator, get_qdrant
 from app.main import app
 from app.mediators.mongo_mediator import MongoMediator
 from app.mediators.postgres_mediator import PostgresMediator
@@ -65,6 +65,7 @@ class PostgresIntegrationTests(unittest.TestCase):
         self.mongo.obter_pois.return_value = [{"id": "poi_lello", "nome": "Livraria Lello"}]
         self.mongo.guardar_review.return_value = {"id": "review_1", "rating": 5}
         app.dependency_overrides[get_postgres_mediator] = postgres
+        app.dependency_overrides[get_postgres_for_reviews] = postgres
         app.dependency_overrides[get_mongo_mediator] = lambda: self.mongo
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
@@ -476,11 +477,26 @@ class PostgresIntegrationTests(unittest.TestCase):
             self.assertEqual(self.client.get(
                 "/api/reviews", params={"alvo_tipo": "DESTINO", "alvo_id": "dest_test"},
             ).json()[0]["comentario"], "Destino")
+            updated = self.client.put("/api/me", json={
+                "nome": "Nome atualizado", "email": credentials["email"], "pais_origem": None,
+            })
+            self.assertEqual(updated.status_code, 200, updated.text)
+            for tipo, alvo in (("POI", "poi_test"), ("DESTINO", "dest_test")):
+                reviews = self.client.get("/api/reviews", params={"alvo_tipo": tipo, "alvo_id": alvo})
+                self.assertEqual(reviews.status_code, 200, reviews.text)
+                self.assertTrue(all(review["utilizador_nome"] == "Nome atualizado" for review in reviews.json()))
+            self.assertTrue(all(
+                review["utilizador_nome"] == "Nome atualizado" for review in self.client.get("/api/me/reviews").json()
+            ))
+            self.assertEqual(database.reviews.find_one({"utilizador_id": user_id})["utilizador_nome"], "Teste")
             self.assertEqual(self.client.delete(f"/api/me/reviews/{destination_review.json()['id']}").status_code, 200)
             self.assertEqual(database.destinos.find_one({"_id": "dest_test"})["n_reviews"], 0)
             self.assertEqual(self.client.get("/api/me/activity").json()[0]["tipo"], "REVIEW")
             other = TestClient(app)
             try:
+                public_reviews = other.get("/api/reviews", params={"alvo_tipo": "POI", "alvo_id": "poi_test"})
+                self.assertEqual(public_reviews.status_code, 200, public_reviews.text)
+                self.assertTrue(all(review["utilizador_nome"] == "Nome atualizado" for review in public_reviews.json()))
                 self.assertEqual(other.get("/api/me/activity").status_code, 401)
                 self.assertEqual(other.delete(f"/api/me/reviews/{first_review_id}").status_code, 401)
                 other_credentials = {"email": "outra-review@example.com", "password": "senha-segura"}

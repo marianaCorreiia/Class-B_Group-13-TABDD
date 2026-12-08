@@ -65,6 +65,16 @@ class PostgresMediator:
             )
             return cursor.fetchone()
 
+    def obter_nomes_utilizadores(self, ids: list[int]) -> dict[int, str]:
+        if not ids:
+            return {}
+        with self._connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(
+                "SELECT utilizador_id, nome FROM utilizador WHERE utilizador_id = ANY(%s)",
+                (ids,),
+            )
+            return {row["utilizador_id"]: row["nome"] for row in cursor.fetchall()}
+
     def atualizar_perfil(
         self, utilizador_id: int, nome: str, email: str, pais_origem: str | None,
     ) -> dict[str, Any] | None:

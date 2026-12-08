@@ -1,5 +1,3 @@
-const statusDot = document.querySelector("#api-status-dot");
-const statusLabel = document.querySelector("#api-status");
 const destinationSelect = document.querySelector("#destination-select");
 const typeSelect = document.querySelector("#type-select");
 const searchInput = document.querySelector("#search-input");
@@ -19,17 +17,10 @@ let currentUser = null;
 let displayedReviews = [];
 let favoriteIds = new Set();
 let favoritesAvailable = false;
-let mode = "destination";
 let poisById = new Map();
 
 function accountFeedback(message) {
   document.querySelector("#account-feedback").textContent = message;
-}
-
-function setStatus(online, message) {
-  statusDot.classList.toggle("is-online", online);
-  statusDot.classList.toggle("is-offline", online === false);
-  statusLabel.textContent = message;
 }
 
 function setFeedback(message) {
@@ -48,6 +39,12 @@ async function loadDestinations() {
   for (const destination of destinations) {
     addOption(destinationSelect, destination.id, destination.nome);
   }
+}
+
+async function loadPoiTypes() {
+  const types = await getJson("/api/poi-types");
+  renderPoiTypes(typeSelect, types, "Todos");
+  renderPoiTypes(document.querySelector("#nearby-type-select"), types, "Todos");
 }
 
 function makePoiRow(poi) {
@@ -300,7 +297,6 @@ async function loadAccount() {
   const accountLink = document.querySelector("#account-link");
   try {
     currentUser = await getJson("/api/me");
-    document.querySelector("#mode-recommendations").hidden = false;
     accountLink.href = "/profile.html";
     accountLink.textContent = "Perfil";
     document.querySelector("#admin-nav").hidden = currentUser.tipo_utilizador !== "Administrador";
@@ -308,7 +304,6 @@ async function loadAccount() {
   } catch (error) {
     if (error.status === 401) {
       currentUser = null;
-      document.querySelector("#mode-recommendations").hidden = true;
       document.querySelector("#admin-nav").hidden = true;
       favoriteIds.clear();
       favoritesAvailable = false;
@@ -370,17 +365,14 @@ document.querySelector("#review-form").addEventListener("submit", async (event) 
 });
 
 function setMode(nextMode) {
-  mode = nextMode;
-  const destinationMode = mode === "destination";
-  const nearbyMode = mode === "nearby";
+  const destinationMode = nextMode === "destination";
+  const nearbyMode = nextMode === "nearby";
   destinationForm.hidden = destinationMode === false;
   nearbyForm.hidden = !nearbyMode;
   document.querySelector("#mode-destination").classList.toggle("is-active", destinationMode);
   document.querySelector("#mode-destination").setAttribute("aria-selected", String(destinationMode));
   document.querySelector("#mode-nearby").classList.toggle("is-active", nearbyMode);
   document.querySelector("#mode-nearby").setAttribute("aria-selected", String(nearbyMode));
-  document.querySelector("#mode-recommendations").classList.toggle("is-active", mode === "recommendations");
-  document.querySelector("#mode-recommendations").setAttribute("aria-selected", String(mode === "recommendations"));
 }
 
 destinationForm.addEventListener("submit", async (event) => {
@@ -403,28 +395,20 @@ nearbyForm.addEventListener("submit", async (event) => {
 });
 document.querySelector("#mode-destination").addEventListener("click", () => setMode("destination"));
 document.querySelector("#mode-nearby").addEventListener("click", () => setMode("nearby"));
-document.querySelector("#mode-recommendations").addEventListener("click", async () => {
-  setMode("recommendations");
-  setFeedback("A procurar recomendações...");
-  try {
-    const recommendations = await getJson("/api/me/recommendations");
-    renderPois(recommendations);
-    if (!recommendations.length) setFeedback("Ainda não há recomendações. Avalia alguns lugares ou define preferências.");
-  } catch (error) {
-    setFeedback(error.message);
-  }
-});
 destinationSelect.addEventListener("change", () => destinationForm.requestSubmit());
 typeSelect.addEventListener("change", () => destinationForm.requestSubmit());
 
 async function start() {
   try {
     await getJson("/api/health");
-    setStatus(true, "MongoDB ligado");
     await loadDestinations();
     await loadDestinationPois();
+    try {
+      await loadPoiTypes();
+    } catch (error) {
+      setFeedback(`Não foi possível carregar os tipos: ${error.message}`);
+    }
   } catch (error) {
-    setStatus(false, "MongoDB indisponível");
     setFeedback(error.message);
   }
   await loadAccount();

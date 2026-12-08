@@ -30,9 +30,6 @@ button, select { cursor: pointer; }
 .admin-action:hover { background: #10392c; }
 .admin-action:focus-visible { outline: 2px solid var(--coral); outline-offset: 3px; }
 .admin-action-small { padding: 9px 12px; font-size: 12px; }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; background: #d59a37; }
-.status-dot.is-online { background: #42865c; }
-.status-dot.is-offline { background: var(--coral); }
 main { width: min(1240px, calc(100% - 40px)); margin: 0 auto; }
 .intro { padding: 38px 0 30px; }
 .eyebrow { margin: 0 0 9px; color: var(--coral); font-size: 10px; font-weight: 700; letter-spacing: 0; }
@@ -58,6 +55,12 @@ h1 em { color: var(--green); font-weight: 400; }
 .profile-details dt { color: var(--muted); font-size: 11px; font-weight: 700; }
 .profile-details dd { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 14px; }
 .profile-card .review-item .muted { margin: 6px 0 0; }
+#activity-list, #admin-pois, #favorites-list, #my-reviews-list { overflow-y: auto; overflow-wrap: anywhere; }
+#activity-list { max-height: 320px; }
+#admin-pois { max-height: 480px; }
+#favorites-list, #my-reviews-list { max-height: 400px; }
+#activity-list:focus-visible, #admin-pois:focus-visible,
+#favorites-list:focus-visible, #my-reviews-list:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
 .favorite-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12px; }
 .admin-poi-row { flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .cover-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; width: 100%; }
